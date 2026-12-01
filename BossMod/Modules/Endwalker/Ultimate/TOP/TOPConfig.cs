@@ -3,30 +3,23 @@
 [ConfigDisplay(Order = 0x210, Parent = typeof(EndwalkerConfig))]
 public sealed class TOPConfig() : ConfigNode()
 {
-    [PropertyDisplay("P1 한섭 공략", tooltip: "H1 > MT > OT > M1 > M2 > R1 > R2 > H2. 아래의 기존 P1 우선순위·판토 방향 설정 대신 한섭 배치를 사용합니다.")]
-    public bool P1KoreanStrategy = true;
-
     [PropertyDisplay("P1 Program Loop: assignments (G1 CW from NW, G2 CCW by default, in case of conflict 'lower' number flexes)")]
     [GroupDetails(["G1 prio1", "G1 prio2", "G1 prio3", "G1 prio4", "G2 prio1", "G2 prio2", "G2 prio3", "G2 prio4"])]
-    [GroupPreset("LPDU (global): M1>M2>MT>OT>R1>R2>H1>H2", [5, 4, 1, 0, 7, 6, 3, 2])]
+    [GroupPreset("H1>MT>OT>M1>M2>R1>R2>H2 (global)", [6, 5, 7, 0, 4, 3, 2, 1])]
     [GroupPreset("NA (snake prio): TMRH, group 2 north", [4, 0, 7, 3, 5, 1, 6, 2])]
-    public GroupAssignmentUnique P1ProgramLoopAssignments = new() { Assignments = [5, 4, 1, 0, 7, 6, 3, 2] };
+    public GroupAssignmentUnique P1ProgramLoopAssignments = new() { Assignments = [6, 5, 7, 0, 4, 3, 2, 1] };
 
     [PropertyDisplay("P1 Program Loop: use global priority instead - consider G1 lower-numbered than G2 (so G1 more likely to flex)")]
     public bool P1ProgramLoopGlobalPriority = true;
 
-    [PropertyDisplay("P1 Pantokrator: assignments (G1 N, G2 S, adjust CW by default, in case of conflict 'lower' number flexes)")]
+    [PropertyDisplay("P1 Pantokrator: assignments (G1 W for N/S flames, G2 opposite; lower priority flexes)")]
     [GroupDetails(["G1 prio1", "G1 prio2", "G1 prio3", "G1 prio4", "G2 prio1", "G2 prio2", "G2 prio3", "G2 prio4"])]
-    [GroupPreset("LPDU (light parties): flex T>M>R", [0, 4, 3, 7, 1, 5, 2, 6])]
+    [GroupPreset("H1>MT>OT>M1>M2>R1>R2>H2 (global)", [6, 5, 7, 0, 4, 3, 2, 1])]
     [GroupPreset("NA (snake prio): TMRH, group 2 north", [4, 0, 7, 3, 5, 1, 6, 2])]
-    public GroupAssignmentUnique P1PantokratorAssignments = new() { Assignments = [0, 4, 3, 7, 1, 5, 2, 6] };
-
-    [PropertyDisplay("P1 Pantokrator: group positions")]
-    [PropertyCombo("North/South", "NE/SW")]
-    public bool P1PantokratorNESW = false;
+    public GroupAssignmentUnique P1PantokratorAssignments = new() { Assignments = [6, 5, 7, 0, 4, 3, 2, 1] };
 
     [PropertyDisplay("P1 Pantokrator: use global priority instead - consider G1 lower-numbered than G2 (so G1 more likely to flex)")]
-    public bool P1PantokratorGlobalPriority = false;
+    public bool P1PantokratorGlobalPriority = true;
 
     [PropertyDisplay("P2 Party Synergy: assignments (G1 left, G2 right if looking at eye, in case of conflict 'lower' number flexes)")]
     [GroupDetails(["G1 prio1", "G1 prio2", "G1 prio3", "G1 prio4", "G2 prio1", "G2 prio2", "G2 prio3", "G2 prio4"])]

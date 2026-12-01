@@ -1,6 +1,5 @@
 using BossMod;
 using BossMod.Endwalker.Ultimate.TOP;
-using Assignment = BossMod.PartyRolesConfig.Assignment;
 
 static class Program
 {
@@ -19,9 +18,9 @@ static class Program
     public static void Main()
     {
         var config = Service.Config.Get<TOPConfig>();
-        Check(config.P1KoreanStrategy,"Korean strategy is enabled by default");
-        Groups(); Pantokrator(); Tethers(); WaveCannons(); Legacy();
-        Console.WriteLine($"PASS: {checks} assertions; TOP P1 pair priorities, six flame axes, tether guides, final role positions and legacy toggle.");
+        Check(config.P1ProgramLoopGlobalPriority && config.P1PantokratorGlobalPriority,"Existing global priority settings default to true");
+        Groups(); Pantokrator(); Tethers(); WaveCannons();
+        Console.WriteLine($"PASS: {checks} assertions; TOP P1 pair priorities, six flame axes, tether guides, final role positions.");
     }
 
     private static void Groups()
@@ -66,13 +65,11 @@ static class Program
 
     private static void Pantokrator()
     {
-        var config=Service.Config.Get<TOPConfig>();
         float[] g1=[270,300,330,0,30,60];
-        // Both casters, slightly imprecise directions, rotated boss, and both legacy config values.
+        // Both casters, slightly imprecise directions, rotated boss.
         for(int axis=0;axis<6;++axis)for(int opposite=0;opposite<2;++opposite)
-        foreach(float error in new[]{-0.01f,0f,0.01f})foreach(bool oldSetting in new[]{false,true})
+        foreach(float error in new[]{-0.01f,0f,0.01f})
         {
-            config.P1PantokratorNESW=oldSetting;
             var module=new BossModule(); module.PrimaryActor.Rotation=73f.Degrees();
             var panto=new P1Pantokrator(module);
             var flame=new P1FlameThrower(module) { _pantokrator=panto };
@@ -118,7 +115,6 @@ static class Program
             Check(module.Arena.Drawn.Count==1,"One final role guide");
             Near(module.Arena.Drawn[0],At(module.PrimaryActor.Position,expected[role],role<2?15:11),"Final guide follows boss center, not facing");
         }
-        Check(P1Korean.WaveCannonPosition(Center,Assignment.Unassigned)==null,"No invented role position");
         var oldSlots=roles.Slots;roles.Slots=[];
         module.Arena.Drawn.Clear();guide.DrawArenaForeground(0,new Actor());
         Check(module.Arena.Drawn.Count==0,"Invalid roles have no final guide");roles.Slots=oldSlots;
@@ -126,14 +122,4 @@ static class Program
         Check(module.Arena.Drawn.Count==0,"Invalid viewer slots ignored");
     }
 
-    private static void Legacy()
-    {
-        var config=Service.Config.Get<TOPConfig>();config.P1KoreanStrategy=false;
-        var module=new BossModule();var loop=new P1ProgramLoop(module);
-        loop._towers.Add(new Actor(0,At(Center,0,13)));loop._towers.Add(new Actor(1,At(Center,180,13)));
-        Near(loop.Drop(1)!.Value,At(Center,90,18),"Legacy tether distance remains 18");
-        new P1WaveCannonKyrios(module).DrawArenaForeground(0,new Actor());
-        Check(module.Arena.Drawn.Count==0,"Legacy has no new fixed final guide");
-        config.P1KoreanStrategy=true;
-    }
 }
