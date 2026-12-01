@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production TOP P1/P2/P3/P5 Delta assignments without the game or plugin build."""
+"""Exercise production TOP P1/P2/P3/P5 Delta/Sigma assignments without the game or plugin build."""
 import argparse
 import importlib.util
 import os
@@ -98,8 +98,10 @@ def prepare(dest):
     ''' + extract.method(stacks, 'OnEventIcon') + '\n}\n'
     source += extract.klass(read(TOP / 'P3OversampledWaveCannon.cs'), 'P3OversampledWaveCannon') + '\n'
     source += extract.klass(read(TOP / 'P5Delta.cs'), 'P5Delta') + '\n'
+    for name in ['P5Sigma', 'P5SigmaTowers']:
+        source += extract.klass(read(TOP / 'P5Sigma.cs'), name) + '\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
-    for name in ['Program.cs', 'Delta.cs', 'Stubs.cs']:
+    for name in ['Program.cs', 'Delta.cs', 'Sigma.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
     (dest / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
