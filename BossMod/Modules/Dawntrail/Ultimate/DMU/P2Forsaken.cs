@@ -111,8 +111,13 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
             return;
         }
 
-        if (shapes?.currentTowerSet == 9 && (dmuConfig.P2Forsaken != DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex ||
-            dmuConfig.P2ForsakenFinalBait == DMUConfig.P2ForsakenFinalBaitStrategy.AtWaymarkA))
+        if (shapes?.currentTowerSet == 9 && ForsakenShapes.UseKorean)
+        {
+            hints.Add("Final bait: Set 8 midpoint + relative South 2y (Past / Future)");
+            return;
+        }
+
+        if (shapes?.currentTowerSet == 9 && dmuConfig.P2Forsaken != DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex)
         {
             hints.Add(currentBait == BaitType.Close
                 ? "Past's End: Bait CLOSE at A (stay)"
@@ -147,8 +152,16 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
         // Final set displays safe spots differently compared to every other tower set
         if (shapes.currentTowerSet == 9)
         {
-            if (dmuConfig.P2Forsaken is DMUConfig.P2ForsakenStrategy.Meow_Markerless or DMUConfig.P2ForsakenStrategy.Meow_DN_ZENITH_Markers ||
-                dmuConfig.P2ForsakenFinalBait == DMUConfig.P2ForsakenFinalBaitStrategy.AtWaymarkA)
+            if (ForsakenShapes.UseKorean)
+            {
+                if (lastKnownTowerMidPoint is WPos finalMidpoint)
+                {
+                    var south = (finalMidpoint - Arena.Center).Normalized();
+                    Arena.ZoneCircleOutline(finalMidpoint + south * 2f, 1f, Colors.Safe, 2f);
+                }
+                return;
+            }
+            if (dmuConfig.P2Forsaken is DMUConfig.P2ForsakenStrategy.Meow_Markerless or DMUConfig.P2ForsakenStrategy.Meow_DN_ZENITH_Markers)
             {
                 var waymark = WorldState.Waymarks.GetFieldMark((int)Waymark.A);
                 if (waymark is Vector3 way)

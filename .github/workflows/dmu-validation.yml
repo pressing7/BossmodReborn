@@ -1,0 +1,58 @@
+name: Korean integration validation
+
+on:
+  pull_request:
+    branches: [Korean]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+          dotnet-quality: preview
+      - name: Test Korean assignments and event ordering
+        run: python tools/dmu_regression/run.py
+      - name: Download Dalamud references
+        shell: pwsh
+        env:
+          DALAMUD_DISTRIB_URL: ${{ vars.DALAMUD_DISTRIB_URL || 'https://goatcorp.github.io/dalamud-distrib/latest.zip' }}
+        run: |
+          $uri = [uri]$env:DALAMUD_DISTRIB_URL
+          if ($uri.Scheme -ne 'https') { throw 'DALAMUD_DISTRIB_URL must use HTTPS.' }
+          $archive = Join-Path $env:RUNNER_TEMP 'dalamud.zip'
+          $destination = Join-Path $env:APPDATA 'XIVLauncher\addon\Hooks\dev'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Expand-Archive -Force $archive -DestinationPath $destination
+          if (!(Test-Path (Join-Path $destination 'Dalamud.dll'))) { throw 'Missing Dalamud.dll.' }
+      - name: Prepare Korean assembly identity
+        id: prepare
+        run: python tools/korean_release.py prepare
+      - name: Build Korean plugin and validate package without publishing
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          dotnet build BossMod/BossModReborn.csproj -c Release --output ./build "-p:Version=$env:RELEASE_VERSION" "-p:AssemblyVersion=$env:RELEASE_VERSION" "-p:FileVersion=$env:RELEASE_VERSION" "-p:InformationalVersion=$env:RELEASE_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $assembly = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path 'build/BossModRebornKR.dll').Path)
+          if ($assembly.Name -ne 'BossModRebornKR' -or $assembly.Version.ToString() -ne $env:RELEASE_VERSION) {
+            throw 'Korean assembly identity/version mismatch.'
+          }
+          python tools/korean_release.py package --version $env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
