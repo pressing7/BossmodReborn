@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Exercise production TOP P1 assignments/positions without the game or plugin build."""
+import argparse
+import importlib.util
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+TOP = ROOT / 'BossMod/Modules/Endwalker/Ultimate/TOP'
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('extract', ROOT / 'tools/dmu_regression/run.py')
+extract = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(extract)
+
+
+def read(path):
+    return path.read_text(encoding='utf-8-sig')
+
+
+def prepare(dest):
+    # Compile the actual shared grouping algorithm, priority table and geometry.
+    for name in ['WPosDir', 'Angle', 'BitMask']:
+        (dest / f'{name}.cs').write_text('using System.Numerics;\n' + read(ROOT / f'BossMod/Util/{name}.cs'), encoding='utf-8')
+    for name in ['CommonAssignments', 'P1Korean']:
+        (dest / f'{name}.cs').write_text(read(TOP / f'{name}.cs'), encoding='utf-8')
+    (dest / 'GroupAssignment.cs').write_text(read(ROOT / 'BossMod/Config/GroupAssignment.cs'), encoding='utf-8')
+
+    source = 'namespace BossMod.Endwalker.Ultimate.TOP;\n'
+    enums = read(TOP / 'TOPEnums.cs')
+    source += extract.block(enums, r'^public enum SID\b[^\n]*')
+    config = read(TOP / 'TOPConfig.cs')
+    source += '\npublic class TOPConfig {\n'
+    for line in config.splitlines():
+        if re.match(r'    public (?:bool|GroupAssignmentUnique) P1', line):
+            source += line + '\n'
+    source += '}\n'
+
+    # Use the production entry points, without unrelated AOE/event infrastructure.
+    for name in ['P1ProgramLoop', 'P1Pantokrator']:
+        original = read(TOP / f'{name}.cs')
+        source += f'\nsealed class {name}(BossModule module) : P1CommonAssignments(module) {{\n'
+        source += extract.method(original, 'Assignments') + '\n'
+        if name == 'P1ProgramLoop':
+            source += 'public int NumTowersDone; public readonly List<Actor> _towers = [];\n'
+            source += extract.method(original, 'ClassifyTower') + '\n'
+            source += extract.method(original, 'GetTetherDropSpot') + '\n'
+            source += 'public WPos? Drop(int group) => GetTetherDropSpot(group);\n'
+        source += '}\n'
+
+    original = read(TOP / 'P1Pantokrator.cs')
+    source += '''sealed class P1FlameThrower(BossModule module) : BossComponent(module) {
+        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
+        public P1Pantokrator? _pantokrator;
+        public readonly List<AOEInstance> AOEs = [];
+        public int NumCasts;
+    ''' + extract.method(original, 'DrawArenaForeground') + '\n}\n'
+    # The final guide component also keeps its actual drawing entry point.
+    wave = extract.klass(original, 'P1WaveCannonKyrios')
+    source += '''sealed class P1WaveCannonKyrios(BossModule module) : BossComponent(module) {
+        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
+        private readonly PartyRolesConfig _roles = Service.Config.Get<PartyRolesConfig>();
+    ''' + extract.method(wave, 'DrawArenaForeground') + '\n}\n'
+    (dest / 'Production.cs').write_text(source, encoding='utf-8')
+    for name in ['Program.cs', 'Stubs.cs']:
+        (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
+    (dest / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
+      <PropertyGroup>
+        <OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+        <LangVersion>preview</LangVersion><UseSharedCompilation>false</UseSharedCompilation>
+        <NoWarn>CS0649</NoWarn>
+      </PropertyGroup>
+    </Project>''', encoding='utf-8')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dotnet', default='dotnet')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='top-regression-') as directory:
+        dest = Path(directory)
+        prepare(dest)
+        subprocess.run([args.dotnet, 'run', '--project', str(dest / 'Regression.csproj')],
+                       check=True, env={**os.environ, 'DOTNET_CLI_USE_MSBUILD_SERVER': '0'})
+
+
+if __name__ == '__main__':
+    main()

@@ -38,6 +38,12 @@ sealed class P1FlameThrower(BossModule module) : Components.GenericAOEs(module)
         var group = _pantokrator != null ? _pantokrator.PlayerStates[pcSlot].Group : 0;
         if (group > 0)
         {
+            if (_config.P1KoreanStrategy)
+            {
+                Arena.ZoneCircleOutline(P1Korean.PantokratorStart(Arena.Center, AOEs.Ref(0).Rotation, group), 1f, Colors.Safe);
+                return;
+            }
+
             var flame1Dir = AOEs.Ref(0).Rotation - Module.PrimaryActor.Rotation;
             // if ne/sw, set of safe cones is offset by 1 rotation
             if (_config.P1PantokratorNESW)
@@ -93,7 +99,7 @@ sealed class P1Pantokrator(BossModule module) : P1CommonAssignments(module)
     protected override (GroupAssignmentUnique assignment, bool global) Assignments()
     {
         var config = Service.Config.Get<TOPConfig>();
-        return (config.P1PantokratorAssignments, config.P1PantokratorGlobalPriority);
+        return config.P1KoreanStrategy ? (P1Korean.Priority, true) : (config.P1PantokratorAssignments, config.P1PantokratorGlobalPriority);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -194,6 +200,23 @@ sealed class P1DiffuseWaveCannonKyrios : Components.GenericBaitAway
 sealed class P1WaveCannonKyrios(BossModule module) : Components.GenericBaitAway(module)
 {
     private readonly AOEShapeRect _shape = new(50f, 3f);
+    private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
+    private readonly PartyRolesConfig _roles = Service.Config.Get<PartyRolesConfig>();
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (!_config.P1KoreanStrategy || pcSlot < 0 || pcSlot >= PartyState.MaxPartySize)
+            return;
+
+        var roles = _roles.AssignmentsPerSlot(Raid);
+        if (roles.Length == 0)
+            return;
+
+        var spot = P1Korean.WaveCannonPosition(Module.PrimaryActor.Position, roles[pcSlot]);
+        if (spot != null)
+            Arena.ZoneCircleOutline(spot.Value, 1f, Colors.Safe);
+    }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
