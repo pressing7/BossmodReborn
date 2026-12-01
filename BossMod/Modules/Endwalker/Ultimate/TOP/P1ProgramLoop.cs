@@ -13,7 +13,7 @@ sealed class P1ProgramLoop(BossModule module) : P1CommonAssignments(module)
     protected override (GroupAssignmentUnique assignment, bool global) Assignments()
     {
         var config = Service.Config.Get<TOPConfig>();
-        return config.P1KoreanStrategy ? (P1Korean.Priority, true) : (config.P1ProgramLoopAssignments, config.P1ProgramLoopGlobalPriority);
+        return (config.P1ProgramLoopAssignments, config.P1ProgramLoopGlobalPriority);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -165,7 +165,6 @@ sealed class P1ProgramLoop(BossModule module) : P1CommonAssignments(module)
         safeSpots.Clear(ClassifyTower(_towers[NumTowersDone]));
         safeSpots.Clear(ClassifyTower(_towers[NumTowersDone + 1]));
         var spot = group == 1 ? safeSpots.LowestSetBit() : safeSpots.HighestSetBit();
-        var distance = Service.Config.Get<TOPConfig>().P1KoreanStrategy ? 15f : 18f;
-        return Arena.Center + distance * (180.Degrees() - 90.Degrees() * spot).ToDirection();
+        return Arena.Center + 15f * (180.Degrees() - 90.Degrees() * spot).ToDirection();
     }
 }

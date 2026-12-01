@@ -4,7 +4,6 @@ sealed class P1BallisticImpact(BossModule module) : Components.SimpleAOEs(module
 
 sealed class P1FlameThrower(BossModule module) : Components.GenericAOEs(module)
 {
-    private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
     private readonly P1Pantokrator? _pantokrator = module.FindComponent<P1Pantokrator>();
     public readonly List<AOEInstance> AOEs = [];
     private readonly AOEShapeCone _shape = new(65f, 30f.Degrees());
@@ -38,30 +37,18 @@ sealed class P1FlameThrower(BossModule module) : Components.GenericAOEs(module)
         var group = _pantokrator != null ? _pantokrator.PlayerStates[pcSlot].Group : 0;
         if (group > 0)
         {
-            if (_config.P1KoreanStrategy)
+            // Fixed N = 0, clockwise positive; opposite casts share the same axis.
+            var flame1Dir = (180f.Degrees() - AOEs.Ref(0).Rotation).Normalized().Deg;
+            var dir = flame1Dir switch
             {
-                Arena.ZoneCircleOutline(P1Korean.PantokratorStart(Arena.Center, AOEs.Ref(0).Rotation, group), 1f, Colors.Safe);
-                return;
-            }
-
-            var flame1Dir = AOEs.Ref(0).Rotation - Module.PrimaryActor.Rotation;
-            // if ne/sw, set of safe cones is offset by 1 rotation
-            if (_config.P1PantokratorNESW)
-                flame1Dir += 60f.Degrees();
-
-            var dir = flame1Dir.Normalized().Deg switch
-            {
-                > 15f and < 45f or > -165f and < -135f => -60f.Degrees(),
-                > 45f and < 75f or > -135f and < -105f => -30f.Degrees(),
-                > 75f and < 105f or > -105f and < -75f => default,
-                > 105f and < 135f or > -75f and < -45f => 30f.Degrees(),
-                > 135f and < 165f or > -45f and < -15f => 60f.Degrees(),
-                _ => -90f.Degrees(), // assume groups go CW
+                > 15f and < 45f or > -165f and < -135f => 300f,
+                > 45f and < 75f or > -135f and < -105f => 330f,
+                > 75f and < 105f or > -105f and < -75f => 0f,
+                > 105f and < 135f or > -75f and < -45f => 30f,
+                > 135f and < 165f or > -45f and < -15f => 60f,
+                _ => 270f,
             };
-            // undo direction adjustment to correct target safe spot
-            if (_config.P1PantokratorNESW)
-                dir -= 60f.Degrees();
-            var offset = 12f * (Module.PrimaryActor.Rotation + dir).ToDirection();
+            var offset = 12f * (180f - dir).Degrees().ToDirection();
             var pos = group == 1 ? Arena.Center + offset : Arena.Center - offset;
             Arena.ZoneCircleOutline(pos, 1f, Colors.Safe);
         }
@@ -99,7 +86,7 @@ sealed class P1Pantokrator(BossModule module) : P1CommonAssignments(module)
     protected override (GroupAssignmentUnique assignment, bool global) Assignments()
     {
         var config = Service.Config.Get<TOPConfig>();
-        return config.P1KoreanStrategy ? (P1Korean.Priority, true) : (config.P1PantokratorAssignments, config.P1PantokratorGlobalPriority);
+        return (config.P1PantokratorAssignments, config.P1PantokratorGlobalPriority);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -200,22 +187,37 @@ sealed class P1DiffuseWaveCannonKyrios : Components.GenericBaitAway
 sealed class P1WaveCannonKyrios(BossModule module) : Components.GenericBaitAway(module)
 {
     private readonly AOEShapeRect _shape = new(50f, 3f);
-    private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
     private readonly PartyRolesConfig _roles = Service.Config.Get<PartyRolesConfig>();
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         base.DrawArenaForeground(pcSlot, pc);
-        if (!_config.P1KoreanStrategy || pcSlot < 0 || pcSlot >= PartyState.MaxPartySize)
+        if (pcSlot < 0 || pcSlot >= PartyState.MaxPartySize)
             return;
 
         var roles = _roles.AssignmentsPerSlot(Raid);
         if (roles.Length == 0)
             return;
 
-        var spot = P1Korean.WaveCannonPosition(Module.PrimaryActor.Position, roles[pcSlot]);
-        if (spot != null)
-            Arena.ZoneCircleOutline(spot.Value, 1f, Colors.Safe);
+        var role = roles[pcSlot];
+        // Fixed north; translate the assigned spot with the boss, without rotating it.
+        var degrees = role switch
+        {
+            PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT => 0f,
+            PartyRolesConfig.Assignment.R2 => 80f,
+            PartyRolesConfig.Assignment.M2 => 120f,
+            PartyRolesConfig.Assignment.H2 => 160f,
+            PartyRolesConfig.Assignment.H1 => 200f,
+            PartyRolesConfig.Assignment.M1 => 240f,
+            PartyRolesConfig.Assignment.R1 => 280f,
+            _ => -1f
+        };
+        if (degrees < 0f)
+            return;
+
+        var distance = role is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT ? 15f : 11f;
+        var spot = Module.PrimaryActor.Position + distance * (180f - degrees).Degrees().ToDirection();
+        Arena.ZoneCircleOutline(spot, 1f, Colors.Safe);
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)

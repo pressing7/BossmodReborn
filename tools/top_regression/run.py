@@ -25,7 +25,7 @@ def prepare(dest):
     # Compile the actual shared grouping algorithm, priority table and geometry.
     for name in ['WPosDir', 'Angle', 'BitMask']:
         (dest / f'{name}.cs').write_text('using System.Numerics;\n' + read(ROOT / f'BossMod/Util/{name}.cs'), encoding='utf-8')
-    for name in ['CommonAssignments', 'P1Korean']:
+    for name in ['CommonAssignments']:
         (dest / f'{name}.cs').write_text(read(TOP / f'{name}.cs'), encoding='utf-8')
     (dest / 'GroupAssignment.cs').write_text(read(ROOT / 'BossMod/Config/GroupAssignment.cs'), encoding='utf-8')
 
@@ -53,7 +53,6 @@ def prepare(dest):
 
     original = read(TOP / 'P1Pantokrator.cs')
     source += '''sealed class P1FlameThrower(BossModule module) : BossComponent(module) {
-        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
         public P1Pantokrator? _pantokrator;
         public readonly List<AOEInstance> AOEs = [];
         public int NumCasts;
@@ -61,7 +60,6 @@ def prepare(dest):
     # The final guide component also keeps its actual drawing entry point.
     wave = extract.klass(original, 'P1WaveCannonKyrios')
     source += '''sealed class P1WaveCannonKyrios(BossModule module) : BossComponent(module) {
-        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
         private readonly PartyRolesConfig _roles = Service.Config.Get<PartyRolesConfig>();
     ''' + extract.method(wave, 'DrawArenaForeground') + '\n}\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
