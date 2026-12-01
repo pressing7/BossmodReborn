@@ -1,12 +1,8 @@
-name: DMU Korean validation
+name: Korean integration validation
 
 on:
   pull_request:
     branches: [Korean]
-    paths:
-      - 'BossMod/Modules/Dawntrail/Ultimate/DMU/**'
-      - 'tools/dmu_regression/**'
-      - '.github/workflows/dmu-validation.yml'
   workflow_dispatch:
 
 permissions:
@@ -44,5 +40,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
           Expand-Archive -Force $archive -DestinationPath $destination
           if (!(Test-Path (Join-Path $destination 'Dalamud.dll'))) { throw 'Missing Dalamud.dll.' }
-      - name: Build plugin without publishing
-        run: dotnet build BossMod/BossModReborn.csproj -c Release
+      - name: Prepare Korean assembly identity
+        id: prepare
+        run: python tools/korean_release.py prepare
+      - name: Build Korean plugin and validate package without publishing
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          dotnet build BossMod/BossModReborn.csproj -c Release --output ./build "-p:Version=$env:RELEASE_VERSION" "-p:AssemblyVersion=$env:RELEASE_VERSION" "-p:FileVersion=$env:RELEASE_VERSION" "-p:InformationalVersion=$env:RELEASE_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $assembly = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path 'build/BossModRebornKR.dll').Path)
+          if ($assembly.Name -ne 'BossModRebornKR' -or $assembly.Version.ToString() -ne $env:RELEASE_VERSION) {
+            throw 'Korean assembly identity/version mismatch.'
+          }
+          python tools/korean_release.py package --version $env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

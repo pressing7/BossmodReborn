@@ -94,7 +94,7 @@ def package(version):
         raise ValueError("Built manifest identity/version mismatch.")
     if not isinstance(manifest.get("DalamudApiLevel"), int) or manifest["DalamudApiLevel"] <= 0:
         raise ValueError("Built manifest has no valid DalamudApiLevel.")
-    required = [f"{NAME}.dll", f"{NAME}.json", "DefaultRotationPresets.json", "RebornPresets.json"]
+    required = [f"{NAME}.dll", f"{NAME}.json", "RebornMaterial.dll", "DefaultRotationPresets.json", "RebornPresets.json"]
     for filename in required:
         if not (build / filename).is_file():
             raise FileNotFoundError(build / filename)

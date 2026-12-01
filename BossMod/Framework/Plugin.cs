@@ -45,6 +45,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
     private DateTime _throttleFateSync;
     private DateTime _throttleLeaveDuty;
     private WorldOverlayNode? _worldOverlayNode;
+    private ContentsFinderIndicator? _contentsFinderIndicator;
 
     // windows
     private ConfigUI _configUI = null!; // TODO: should be a proper window!
@@ -108,6 +109,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
         Camera.Instance = new();
         _worldOverlayNode = new();
         Dx11ArenaRenderer.SetWorldOverlayNode(_worldOverlayNode);
+        _contentsFinderIndicator = new();
 
         Service.Config.Modified.Subscribe(() => Task.Run(() => Service.Config.SaveToFile(_dalamud.ConfigFile)));
 
@@ -139,10 +141,10 @@ public sealed class Plugin : IAsyncDalamudPlugin
         _wndBossmodPrePullHints = new(_bossmod);
         _wndZone = new(_zonemod);
         var config = Service.Config.Get<ReplayManagementConfig>();
-        var replayDir = string.IsNullOrEmpty(config.ReplayFolder) ? _dalamud.ConfigDirectory.FullName + "/replays" : config.ReplayFolder;
-        _wndReplay = new ReplayManagementWindow(_ws, _bossmod, _rotationDB, new DirectoryInfo(replayDir));
+        var defaultReplayDir = new DirectoryInfo(_dalamud.ConfigDirectory.FullName + "/replays");
+        var replayDir = string.IsNullOrEmpty(config.ReplayFolder) ? defaultReplayDir.FullName : config.ReplayFolder;
+        _wndReplay = new ReplayManagementWindow(_ws, _bossmod, _rotationDB, defaultReplayDir);
         _configUI = new(Service.Config, _ws, new DirectoryInfo(replayDir), _rotationDB);
-        config.Modified.ExecuteAndSubscribe(() => _wndReplay.UpdateLogDirectory());
         _wndRotation = new(_rotation, _amex, () => OpenConfigUI("Autorotation presets"));
         _wndDebug = new(_ws, _rotation, _zonemod, _amex, _movementOverride, _hintsBuilder, _dalamud, _rsr);
         RebornUI.MaterialUI.Start(_dalamud, _ws, _rotationDB, _rotation, _ai, new DirectoryInfo(replayDir));
@@ -162,6 +164,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             Dx11ArenaRenderer.SetWorldOverlayNode(null);
             _worldOverlayNode?.Dispose();
             _worldOverlayNode = null;
+            _contentsFinderIndicator?.Dispose();
+            _contentsFinderIndicator = null;
             Dx11ArenaRenderer.Shutdown();
             RebornUI.MaterialUI.Stop();
         });
@@ -250,7 +254,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             switch (messageData[1].ToUpperInvariant())
             {
                 case "ON":
-                    _wndReplay.StartRecording("");
+                    _wndReplay.StartRecording("", true);
                     break;
                 case "OFF":
                     _wndReplay.StopRecording();

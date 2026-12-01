@@ -27,6 +27,7 @@ public enum ActionType : byte
     BozjaHolsterSlot1 = 0xE1, // id = BozjaHolsterID, use from holster to replace duty action 1
     Pomander = 0xE2, // id = PomanderID
     Magicite = 0xE3, // id = slot (1-3)
+    Crucible = 0xE4, // id = CrucibleID
 }
 
 public enum Positional { Any, Flank, Rear, Front }
@@ -44,7 +45,7 @@ public readonly struct ActionID(uint raw) : IEquatable<ActionID>
     public static bool operator ==(ActionID left, ActionID right) => left.Raw == right.Raw;
     public static bool operator !=(ActionID left, ActionID right) => left.Raw != right.Raw;
     public override readonly string ToString() => $"{Type} {ID} '{Name()}'";
-    private static readonly Dictionary<uint, (float, string)> _spellCache = [];
+    private static readonly ConcurrentDictionary<uint, (float, string)> _spellCache = [];
 
     public readonly AID As<AID>() where AID : Enum => (AID)(object)ID;
 
@@ -54,6 +55,7 @@ public readonly struct ActionID(uint raw) : IEquatable<ActionID>
         ActionType.Item => $"{Service.LuminaRow<Lumina.Excel.Sheets.Item>(ID % 1000000u)?.Name ?? "<not found>"}{(ID > 1000000u ? " (HQ)" : "")}", // see Dalamud.Game.Text.SeStringHandling.Payloads.GetAdjustedId; TODO: id > 500000 is "collectible", >2000000 is "event" ??
         ActionType.BozjaHolsterSlot0 or ActionType.BozjaHolsterSlot1 => $"{(BozjaHolsterID)ID}",
         ActionType.PetAction => Service.LuminaRow<Lumina.Excel.Sheets.PetAction>(ID)?.Name.ToString() ?? "<not found>",
+        ActionType.Crucible => Service.LuminaRow<Lumina.Excel.Sheets.XBMItem>(CrucibleItemID.GetXBMRow((CrucibleID)ID))?.Unknown2.ToString() ?? "<not found>",
         _ => ""
     };
 
@@ -101,10 +103,14 @@ public readonly struct ActionID(uint raw) : IEquatable<ActionID>
         }
 
         var row = Service.LuminaRow<Lumina.Excel.Sheets.Action>(actionID);
-        (float, string)? data;
+        if (row == null)
+        {
+            return default;
+        }
 
-        data = (row!.Value.ExtraCastTime100ms * 0.1f, row.Value.Name.ToString());
-        return _spellCache[actionID] = data!.Value;
+        var data = (row.Value.ExtraCastTime100ms * 0.1f, row.Value.Name.ToString());
+        _spellCache.TryAdd(actionID, data);
+        return data;
     }
 
     public readonly bool Equals(ActionID other) => this == other;
