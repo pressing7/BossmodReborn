@@ -3,7 +3,7 @@
     "Author": "The Combat Reborn Team; pressing7 (KR modifications)",
     "Name": "BossMod Reborn KR",
     "InternalName": "BossModRebornKR",
-    "AssemblyVersion": "1.0.24.1",
+    "AssemblyVersion": "1.0.32.1",
     "Description": "A bunch of utilities to simplify boss mechanics",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/pressing7/BossmodReborn",
@@ -29,9 +29,9 @@
     "IconUrl": "https://raw.githubusercontent.com/FFXIV-CombatReborn/RebornAssets/main/IconAssets/BMR_Icon.png",
     "Punchline": "pressing7's custom DMU strategy build",
     "AcceptsFeedback": false,
-    "DownloadLinkInstall": "https://github.com/pressing7/BossmodReborn/releases/download/kr-1.0.24.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/pressing7/BossmodReborn/releases/download/kr-1.0.24.1/latest.zip",
-    "LastUpdate": "1796123114",
-    "Changelog": "KR build 1.0.24.1; source 621625c5784672a8333b93291cd5078f7ca2058b"
+    "DownloadLinkInstall": "https://github.com/pressing7/BossmodReborn/releases/download/kr-1.0.32.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/pressing7/BossmodReborn/releases/download/kr-1.0.32.1/latest.zip",
+    "LastUpdate": "1796145463",
+    "Changelog": "KR build 1.0.32.1; source 1632c9e97536c2e32773b32e48bf89bc8caa0c4b"
   }
 ]
