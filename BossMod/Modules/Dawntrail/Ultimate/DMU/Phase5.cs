@@ -1,6 +1,6 @@
 ﻿namespace BossMod.Dawntrail.Ultimate.DMU;
 
-// Fixed arena north is 0 degrees; positive angles below run clockwise.
+// Fixed arena north is 0 degrees; positive angles run clockwise.
 static class KoreanP5Positions
 {
     public static WPos At(WPos center, float degrees, float radius)
@@ -156,6 +156,23 @@ sealed class FellForces(DMU module) : Components.GenericBaitStack(module)
         }
         setup = true;
     }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+
+        if (!active || NumCasts >= expectedCasts)
+        {
+            return;
+        }
+
+        hints.Add(actor.Role switch
+        {
+            Role.Tank => "Fell Forces: Stack North (A)",
+            Role.Healer => "Fell Forces: Stack SW (4)",
+            _ => "Fell Forces: Stack SE (3)",
+        }, false);
+    }
 }
 
 sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ChaoticFloodAOE, new AOEShapeRect(40.0f, 5.0f))
@@ -191,7 +208,10 @@ sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (ui
         if (spell.Action.ID == (uint)AID.ChaoticFloodAOEDisplay)
         {
             aoesHintsDisplayed++;
-            aoesHints.RemoveAt(0);
+            if (aoesHints.Count > 0)
+            {
+                aoesHints.RemoveAt(0);
+            }
         }
 
         if (spell.Action.ID == (uint)AID.ChaoticFloodAOE)
@@ -206,7 +226,18 @@ sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (ui
             }
 
             NumCasts++;
-            aoes.RemoveAt(0);
+            if (aoes.Count > 0)
+            {
+                aoes.RemoveAt(0);
+            }
+        }
+    }
+
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (clockwise != null && NumCasts < 8)
+        {
+            hints.Add(clockwise.Value ? "Chaotic Flood: Rotate CW" : "Chaotic Flood: Rotate CCW");
         }
     }
 
@@ -230,10 +261,10 @@ sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (ui
     {
         if (aoesHintsDisplayed < 8)
         {
-            return CollectionsMarshal.AsSpan(aoesHints.Take(2).ToList());
+            return CollectionsMarshal.AsSpan(aoesHints)[..Math.Min(2, aoesHints.Count)];
         }
 
-        return CollectionsMarshal.AsSpan(aoes.Take(4).ToList());
+        return CollectionsMarshal.AsSpan(aoes)[..Math.Min(4, aoes.Count)];
     }
 
     public override void Update()
@@ -241,11 +272,9 @@ sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (ui
         if (!firstWaveResolved && aoes.Count >= 2)
         {
             List<WPos> waymarks = [waymarkA, waymarkB, waymarkC, waymarkD];
-            var aoesFirstWave = aoes.Take(2).ToList();
-
             foreach (var waymark in waymarks)
             {
-                if (!aoesFirstWave.Any(aoe => aoe.Check(waymark)))
+                if (!DMUHelpers.AnyContains(aoes, waymark, 0, 2))
                 {
                     safeWaymarks.Add(waymark);
                 }
@@ -256,12 +285,22 @@ sealed class ChaoticFlood(BossModule module) : Components.SimpleAOEs(module, (ui
 
         if (firstWaveResolved && !secondWaveResolved && aoes.Count >= 4)
         {
-            var aoesSecondWave = aoes.Skip(2).Take(2).ToList();
             foreach (var waymark in safeWaymarks)
             {
-                if (!aoesSecondWave.Any(aoe => aoe.Check(waymark)))
+                if (!DMUHelpers.AnyContains(aoes, waymark, 2, 2))
                 {
-                    var otherWaymark = safeWaymarks.First(point => point != waymark) - Module.Center;
+                    var other = waymark;
+                    for (var i = 0; i < safeWaymarks.Count; ++i)
+                    {
+                        if (safeWaymarks[i] != waymark)
+                        {
+                            other = safeWaymarks[i];
+                            break;
+                        }
+                    }
+                    if (other == waymark)
+                        continue;
+                    var otherWaymark = other - Module.Center;
                     clockwise = otherWaymark.X * (waymark - Module.Center).Z - otherWaymark.Z * (waymark - Module.Center).X > 0;
                     currentDirection = (waymark - Module.Center).Normalized();
                     break;
@@ -305,6 +344,7 @@ sealed class ChaoticFloodStack(BossModule module) : Components.GenericStackSprea
 
 sealed class MaddeningOrchestra(DMU module) : Components.GenericBaitAway(module, centerAtTarget: true)
 {
+    private readonly List<Actor> _closest = [with(PartyState.MaxPartySize)];
     private bool active = false;
     private bool tankStackResolved;
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
@@ -356,22 +396,23 @@ sealed class MaddeningOrchestra(DMU module) : Components.GenericBaitAway(module,
             return;
         }
 
-        var targets = Raid.WithoutSlot(true, true, true).SortedByRange(boss.Position).ToList();
+        var targets = DMUHelpers.ClosestPlayers(Raid.WithoutSlot(true, true, true), boss.Position, _closest);
         if (!firstWave)
         {
             foreach (var player in targets)
             { // Tanks & rest of party are hit with different spells, but same size AOEs
-                CurrentBaits.Add(new(boss.Position, player, new AOEShapeCircle(5.0f)));
+                CurrentBaits.Add(new(boss.Position, player, DMUShapes.Circle5));
             }
 
             return;
         }
 
-        targets = [.. targets.Take(3)];
+        if (targets.Count > 3)
+            targets.RemoveRange(3, targets.Count - 3);
         BitMask forbiddenPlayers = Raid.WithSlot(true, true, true).Where(p => magicVulnerability[p.Item1] > WorldState.CurrentTime || p.Item2.Role == Role.Tank).Mask();
         foreach (var target in targets)
         {
-            CurrentBaits.Add(new(boss.Position, target, new AOEShapeCircle(5.0f), forbidden: forbiddenPlayers));
+            CurrentBaits.Add(new(boss.Position, target, DMUShapes.Circle5, forbidden: forbiddenPlayers));
         }
 
         ForbiddenPlayers = forbiddenPlayers;
@@ -477,7 +518,7 @@ sealed class ChaoticFlareTB(DMU module) : Components.GenericBaitStack(module, (u
             {
                 if (!addedTank)
                 {
-                    CurrentBaits.Add(new(p, boss, new AOEShapeCircle(5.0f), forbidden: ~allowedTanks));
+                    CurrentBaits.Add(new(p, boss, DMUShapes.Circle5, forbidden: ~allowedTanks));
                     addedTank = true;
                 }
             }
@@ -525,8 +566,10 @@ sealed class ChaoticHolyFlareDiffusion(BossModule module) : Components.GenericBa
     }
 }
 
-// Remember the initial debuffs, and lock assignments separately for each group of four glows.
-// New glows and old explosions can be interleaved in the same update.
+// Towers sets ~7.5 seconds apart, towers explosions and tower glows happen at the same time, so remove the tower instance from the list
+// No clue why I decided to make a list and everything and check the angle of towers to get an order, you can just get the WPos of towers since it always the same
+// and just set the order like that instead, but oh well
+// Remember initial debuffs and freeze each wave separately; glows can precede old explosions.
 sealed class Celestriad(BossModule module) : Components.GenericTowers(module)
 {
     private enum Elements { NONE, ICE, FIRE, THUNDER, NO_ELEMENT }
@@ -693,17 +736,20 @@ sealed class Celestriad(BossModule module) : Components.GenericTowers(module)
 sealed class CatastrophicChoice(BossModule module) : Components.GenericAOEs(module)
 {
     private readonly List<AOEInstance> aoes = [];
+    private bool? isOut;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.CatastrophicChoiceQuake)
         {
             aoes.Add(new(new AOEShapeCircle(10.0f), caster.Position));
+            isOut = true;
         }
 
         if (spell.Action.ID == (uint)AID.CatastrophicChoiceTornado)
         {
             aoes.Add(new(new AOEShapeDonut(10.0f, 40.0f), caster.Position));
+            isOut = false;
         }
     }
 
@@ -716,6 +762,20 @@ sealed class CatastrophicChoice(BossModule module) : Components.GenericAOEs(modu
             {
                 aoes.RemoveAt(0);
             }
+            if (aoes.Count == 0)
+            {
+                isOut = null;
+            }
+        }
+    }
+
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (isOut != null)
+        {
+            hints.Add(isOut.Value
+                ? "Catastrophic Choice: OUT (outer edge of tower)"
+                : "Catastrophic Choice: IN (inner edge of tower)");
         }
     }
 
@@ -767,8 +827,8 @@ sealed class StrayApocalypse(BossModule module) : Components.Exaflare(module, 6f
     {
         currentAOEs.Clear();
 
-        var exaFlares = Lines.Take(4).ToList();
-        for (var i = 0; i < exaFlares.Count; ++i)
+        var numLines = Math.Min(4, Lines.Count);
+        for (var i = 0; i < numLines; ++i)
         {
             var line = Lines[i];
             var pos = line.Next;
@@ -841,13 +901,20 @@ sealed class P5ForsakenGround(BossModule module) : Components.SimpleAOEs(module,
         }
     }
 
+    public override void OnMapEffect(byte index, uint state)
+    {
+        if (state == 0x00080004u)
+        {
+            aoes.Clear();
+        }
+    }
+
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
         return CollectionsMarshal.AsSpan(aoes);
     }
 }
 
-// Follow actual puddle telegraphs; do not predict which player is selected.
 sealed class P5ForsakenBait(DMU module) : Components.GenericAOEs(module)
 {
     private readonly List<AOEInstance> aoes = [];
@@ -864,17 +931,17 @@ sealed class P5ForsakenBait(DMU module) : Components.GenericAOEs(module)
             return;
         started = true;
         step = Math.Min(step + 1, 4);
-        aoes.Add(new(new AOEShapeCircle(8f), caster.Position, activation: Module.CastFinishAt(spell), actorID: caster.InstanceID));
+        aoes.Add(new(DMUShapes.Circle8, caster.Position, activation: Module.CastFinishAt(spell), actorID: caster.InstanceID));
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.ForsakenAOEBait)
         {
-            var index = aoes.FindIndex(a => a.ActorID == caster.InstanceID);
+            var index = aoes.FindIndex(a => a.ActorID == caster.InstanceID && a.Color != Colors.Danger);
             if (index >= 0)
             {
-                aoes.RemoveAt(index);
+                aoes[index] = aoes[index] with { Color = Colors.Danger };
                 ++NumCasts;
             }
         }
@@ -889,16 +956,27 @@ sealed class P5ForsakenBait(DMU module) : Components.GenericAOEs(module)
         base.DrawArenaForeground(pcSlot, pc);
         if (finished)
             return;
-        // The existing timeline activates this component during the last auto attack.
+        // Suppress early guidance if this component is activated before the last auto attack finishes.
         var forces = Module.FindComponent<FellForces>();
         if (!started && forces != null && forces.active && forces.NumCasts < forces.expectedCasts)
             return;
         // SW -> NW -> NE -> SE -> SW; every point is 11 yalms from the center.
         Arena.ZoneCircleOutline(KoreanP5Positions.At(Arena.Center, 225f + step * 90f, 11f), 1f, Colors.Safe, 2f);
     }
+
+    public override void OnMapEffect(byte index, uint state)
+    {
+        if (state == 0x00080004u)
+            aoes.Clear();
+    }
 }
 
-sealed class P5ForsakenStack(BossModule module) : Components.StackTogether(module, (uint)IconID.StackShare, 5.0f, 6.0f);
+sealed class P5ForsakenStack(BossModule module) : Components.StackWithIcon(module, (uint)IconID.StackShare, (uint)AID.ForsakenBonds, 6.0f, 5.1f, 8, 8);
 
 
-// TODO: refine the phase-entry timing in DMUStates.
+// TODO
+//  6. Make Forsaken
+//  7. Fix timeline upon entering P5
+
+// TODO add safe spots to MaddeningOrchestra, add config option of 1-6 (somehow don't include tanks or set them to 0), 0 players will not be included
+//  Lowest number is left, highest number is right, last number remaining is middle

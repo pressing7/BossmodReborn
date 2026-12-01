@@ -1,0 +1,48 @@
+name: DMU Korean validation
+
+on:
+  pull_request:
+    branches: [Korean]
+    paths:
+      - 'BossMod/Modules/Dawntrail/Ultimate/DMU/**'
+      - 'tools/dmu_regression/**'
+      - '.github/workflows/dmu-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+          dotnet-quality: preview
+      - name: Test Korean assignments and event ordering
+        run: python tools/dmu_regression/run.py
+      - name: Download Dalamud references
+        shell: pwsh
+        env:
+          DALAMUD_DISTRIB_URL: ${{ vars.DALAMUD_DISTRIB_URL || 'https://goatcorp.github.io/dalamud-distrib/latest.zip' }}
+        run: |
+          $uri = [uri]$env:DALAMUD_DISTRIB_URL
+          if ($uri.Scheme -ne 'https') { throw 'DALAMUD_DISTRIB_URL must use HTTPS.' }
+          $archive = Join-Path $env:RUNNER_TEMP 'dalamud.zip'
+          $destination = Join-Path $env:APPDATA 'XIVLauncher\addon\Hooks\dev'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Expand-Archive -Force $archive -DestinationPath $destination
+          if (!(Test-Path (Join-Path $destination 'Dalamud.dll'))) { throw 'Missing Dalamud.dll.' }
+      - name: Build plugin without publishing
+        run: dotnet build BossMod/BossModReborn.csproj -c Release

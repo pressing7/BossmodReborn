@@ -1,4 +1,4 @@
-namespace BossMod.Dawntrail.Ultimate.DMU;
+﻿namespace BossMod.Dawntrail.Ultimate.DMU;
 
 sealed class UltimateEmbrace(BossModule module) : Components.CastSharedTankbuster(module, (uint)AID.UltimateEmbrace, 5f);
 
@@ -78,6 +78,7 @@ sealed class ForsakenShapes(BossModule module) : BossComponent(module)
 
     public enum Shape { None, Spread, Cone, Stack }
     public Shape[] shapes = new Shape[8];
+    public bool[] isFlexing = new bool[8];
     public enum TowerRole { Unknown, Helper, Taker }
 
     public BitMask swSoakers;
@@ -152,6 +153,7 @@ sealed class ForsakenShapes(BossModule module) : BossComponent(module)
         seSoakers = default;
         supportHelpers = default;
         dpsHelpers = default;
+        Array.Clear(isFlexing);
 
         var slots = partyConfig.SlotsPerAssignment(Raid);
         if (slots.Length == 0)
@@ -251,6 +253,7 @@ sealed class ForsakenShapes(BossModule module) : BossComponent(module)
                         // If the pairs has the same shape, an adjustment is needed
                         if (shapeA == shapeB)
                         {
+                            isFlexing[slotPlayer1] = true;
                             // If supports are the same shape, MT/OT has to go to the SE tower
                             if (pair.isSupport)
                             {
@@ -485,11 +488,66 @@ sealed class ForsakenShapes(BossModule module) : BossComponent(module)
             }
         }
     }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone || !pairsLocked || currentTowerSet > 8)
+        {
+            return;
+        }
+
+        if (slot < 0 || slot >= PartyState.MaxPartySize)
+            return;
+        if (UseKorean)
+        {
+            var record = korean.Record(currentTowerSet);
+            if (record == null)
+                return;
+            var side = record.Sides[slot];
+            if (side == ForsakenKoreanAssignments.Side.Either)
+                hints.Add($"Tower {currentTowerSet}/8: {record.Shapes[slot]} — choose SW/SE by your head marker", false);
+            else if (side != ForsakenKoreanAssignments.Side.None)
+                hints.Add($"Tower {currentTowerSet}/8: TAKER ({side}, {record.Shapes[slot]})", false);
+            else
+                hints.Add($"Tower {currentTowerSet}/8: HELPER (green spot)", false);
+            return;
+        }
+
+        var swapPrefix = currentTowerSet is 4 or 8 ? "SWAP! " : "";
+        if (swSoakers[slot] || seSoakers[slot])
+        {
+            var side = swSoakers[slot] ? "SW" : "SE";
+            var flexSuffix = isFlexing[slot] ? " [FLEX]" : "";
+            hints.Add($"{swapPrefix}Tower {currentTowerSet}/8: TAKER ({side}, {shapes[slot]}){flexSuffix}", false);
+            return;
+        }
+
+        if (supportHelpers[slot] || dpsHelpers[slot])
+        {
+            var assignment = partyConfig[Raid.Members[slot].ContentId];
+            string job;
+            if ((currentTowerSet & 1) != 0)
+            {
+                job = supportHelpers[slot]
+                    ? (assignment is PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2 ? "Bait SW Cone" : "Help SW Stack")
+                    : "Help SE Stack";
+            }
+            else
+            {
+                job = assignment switch
+                {
+                    PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT => "Bait Left Clone",
+                    PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2 => "Bait Right Clone",
+                    PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2 => "Bait Left Cone",
+                    _ => "Bait Right Cone",
+                };
+            }
+
+            hints.Add($"{swapPrefix}Tower {currentTowerSet}/8: HELPER ({job})", false);
+        }
+    }
 }
 
-// Korean replacement for Kroxy. Each icon occurrence is retained, including
-// consecutive occurrences of the same shape. There are four shape generations
-// per player: the raidwide and that group's first three tower resolutions.
 sealed class ForsakenKoreanAssignments
 {
     public enum Side { None, SW, SE, Either }
@@ -678,7 +736,6 @@ sealed class ForsakenKoreanAssignments
     private static Side Opposite(Side side) => side == Side.SW ? Side.SE : Side.SW;
 }
 
-
 sealed class ForsakenBaitsSpreadStacks(BossModule module) : Components.UniformStackSpread(module, 5f, 5f, 3, 3)
 {
     private readonly ForsakenShapes? shapes = module.FindComponent<ForsakenShapes>();
@@ -696,7 +753,7 @@ sealed class ForsakenBaitsSpreadStacks(BossModule module) : Components.UniformSt
 
         foreach (var (i, player) in Raid.WithSlot(true, true, true))
         {
-            if (towers.Towers.Any(t => player.Position.InCircle(t.Position, 4.00f)))
+            if (DMUHelpers.InAnyTower(towers.Towers, player.Position, 4f))
             {
                 var shape = shapes.shapes[i];
                 if (shape == ForsakenShapes.Shape.Stack)
@@ -729,11 +786,25 @@ sealed class ForsakenBaitsCone(BossModule module) : Components.GenericBaitAway(m
 
         foreach (var (i, player) in Raid.WithSlot(true, true, true))
         {
-            if (towers.Towers.Any(t => player.Position.InCircle(t.Position, 4.00f)))
+            if (DMUHelpers.InAnyTower(towers.Towers, player.Position, 4f))
             {
                 if (shapes.shapes[i] == ForsakenShapes.Shape.Cone)
                 {
-                    var closestPlayer = Raid.WithoutSlot(false, true, true).Exclude(player).Closest(player.Position);
+                    Actor? closestPlayer = null;
+                    var bestDistSq = float.MaxValue;
+                    var party = Raid.WithoutSlot(false, true, true);
+                    for (var j = 0; j < party.Length; ++j)
+                    {
+                        var p = party[j];
+                        if (p == player)
+                            continue;
+                        var distSq = (p.Position - player.Position).LengthSq();
+                        if (distSq < bestDistSq)
+                        {
+                            bestDistSq = distSq;
+                            closestPlayer = p;
+                        }
+                    }
                     if (closestPlayer != null)
                     {
                         CurrentBaits.Add(new(player, closestPlayer, cone));
@@ -791,7 +862,21 @@ sealed class ForsakenBaitsBossClones(DMU module) : Components.UniformStackSpread
 
         foreach (var clone in clones)
         {
-            var baiter = Raid.WithoutSlot().Where(p => !baiters.Contains(p)).SortedByRange(clone.Position).Take(1).FirstOrDefault();
+            Actor? baiter = null;
+            var bestDistSq = float.MaxValue;
+            var party = Raid.WithoutSlot();
+            for (var i = 0; i < party.Length; ++i)
+            {
+                var p = party[i];
+                if (baiters.Contains(p))
+                    continue;
+                var d = (p.Position - clone.Position).LengthSq();
+                if (d < bestDistSq)
+                {
+                    bestDistSq = d;
+                    baiter = p;
+                }
+            }
             if (baiter == null)
             {
                 continue;
@@ -814,7 +899,7 @@ sealed class ForsakenSolverSet1(BossModule module) : BossComponent(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        if (shapes == null || towers == null)
+        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone || shapes == null || towers == null)
         {
             return;
         }
@@ -921,7 +1006,7 @@ sealed class ForsakenSolverSet1(BossModule module) : BossComponent(module)
 
     public override void Update()
     {
-        if (shapes == null || towers == null)
+        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone || shapes == null || towers == null)
         {
             return;
         }
@@ -971,7 +1056,7 @@ sealed class ForsakenSolverSet2(BossModule module) : BossComponent(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        if (shapes == null || towers == null)
+        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone || shapes == null || towers == null)
         {
             return;
         }
@@ -1104,7 +1189,7 @@ sealed class ForsakenSolverSet2(BossModule module) : BossComponent(module)
 
     public override void Update()
     {
-        if (shapes == null || towers == null)
+        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone || shapes == null || towers == null)
         {
             return;
         }
@@ -1150,6 +1235,7 @@ sealed class WingsOfDestructionTB(BossModule module) : Components.GenericBaitAwa
 {
     private Actor? casterPosition;
     private readonly AOEShapeCircle circle = new(7f);
+    private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -1177,12 +1263,53 @@ sealed class WingsOfDestructionTB(BossModule module) : Components.GenericBaitAwa
             return;
         }
 
-        var players = Raid.WithoutSlot().SortedByRange(casterPosition.Position).ToList();
-        if (players.Count > 1)
+        var party = Raid.WithoutSlot();
+        if (party.Length > 1)
         {
-            CurrentBaits.Add(new(casterPosition, players[0], circle));
-            CurrentBaits.Add(new(casterPosition, players[^1], circle));
+            Actor closest = party[0], farthest = party[0];
+            float minD = float.MaxValue, maxD = float.MinValue;
+            for (var i = 0; i < party.Length; ++i)
+            {
+                var d = (party[i].Position - casterPosition.Position).LengthSq();
+                if (d < minD)
+                {
+                    minD = d;
+                    closest = party[i];
+                }
+                if (d >= maxD)
+                {
+                    maxD = d;
+                    farthest = party[i];
+                }
+            }
+            CurrentBaits.Add(new(casterPosition, closest, circle));
+            CurrentBaits.Add(new(casterPosition, farthest, circle));
         }
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+
+        if (casterPosition == null)
+        {
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+
+        var assignment = partyConfig[Raid.Members[slot].ContentId];
+        var msg = assignment switch
+        {
+            PartyRolesConfig.Assignment.MT => "MT: Bait FAR TB (outer edge)",
+            PartyRolesConfig.Assignment.OT => "OT: Bait NEAR TB",
+            _ => "Party: Stay between the tanks (green spot)"
+        };
+        hints.Add(msg, false);
     }
 }
 
@@ -1316,4 +1443,58 @@ sealed class Trine(DMU module) : Components.GenericAOEs(module, (uint)AID.Trine)
         var direction = new WDir(MathF.Sin(radians), -MathF.Cos(radians));
         Arena.ZoneCircleOutline(Arena.Center + direction * distance, 1f, Colors.Safe, 2f);
     }
+}
+
+static class DMUHelpers
+{
+    public static bool InAnyTower(List<Components.GenericTowers.Tower> towers, WPos pos, float radius)
+    {
+        var count = towers.Count;
+        for (var i = 0; i < count; ++i)
+        {
+            if (pos.InCircle(towers[i].Position, radius))
+                return true;
+        }
+        return false;
+    }
+
+    public static bool AnyContains(List<Components.GenericAOEs.AOEInstance> aoes, WPos pos, int start = 0, int count = int.MaxValue)
+    {
+        var end = Math.Min(aoes.Count, start + Math.Min(count, aoes.Count));
+        for (var i = start; i < end; ++i)
+        {
+            if (aoes[i].Check(pos))
+                return true;
+        }
+        return false;
+    }
+
+    public static List<Actor> ClosestPlayers(Actor[] party, WPos origin, List<Actor> result, int n = int.MaxValue)
+    {
+        result.Clear();
+        // Stable insertion sort: at most eight actors, preserving party order on ties.
+        foreach (var actor in party)
+        {
+            var distance = (actor.Position - origin).LengthSq();
+            var i = result.Count;
+            while (i > 0 && (result[i - 1].Position - origin).LengthSq() > distance)
+                --i;
+            result.Insert(i, actor);
+        }
+        if (result.Count > n)
+        {
+            result.RemoveRange(n, result.Count - n);
+        }
+        return result;
+    }
+}
+
+static class DMUShapes
+{
+    public static readonly AOEShapeCircle Circle15 = new(15.0f);
+    public static readonly AOEShapeCircle Circle5 = new(5.0f);
+    public static readonly AOEShapeCircle Circle6 = new(6.0f);
+    public static readonly AOEShapeCircle Circle8 = new(8.0f);
+    public static readonly AOEShapeDonut Donut4_10 = new(4.0f, 10.0f);
+    public static readonly AOEShapeDonut Donut6_40 = new(6.0f, 40.0f);
 }

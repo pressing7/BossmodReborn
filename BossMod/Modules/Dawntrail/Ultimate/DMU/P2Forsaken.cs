@@ -1,4 +1,4 @@
-namespace BossMod.Dawntrail.Ultimate.DMU;
+﻿namespace BossMod.Dawntrail.Ultimate.DMU;
 
 // Used for displaying the casts after they have locked in
 sealed class AllThingsEndingCasts(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.AllThingsEnding, (uint)AID.AllThingsEnding1], new AOEShapeCone(100f, 90f.Degrees()));
@@ -9,8 +9,8 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
 {
     private enum BaitType { None, Far, Close }
     private BaitType currentBait = BaitType.None;
-    private readonly List<Actor> clones = new(4); // Also includes the boss since he will cast the same spell
-    private readonly List<Actor> baiters = new(4); // players currently baiting
+    private readonly List<Actor> clones = [with(4)]; // Also includes the boss since he will cast the same spell
+    private readonly List<Actor> baiters = [with(4)]; // players currently baiting
     private WPos? lastKnownTowerMidPoint = null;
     public bool aoesLocked = true; // Used to prevent the aoes baits constantly showing
     private readonly AOEShapeCone cone = new(25f, 90f.Degrees());
@@ -46,16 +46,16 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
 
     public override void Update()
     {
+        if (towers != null && towers.Towers.Count == 2)
+        {
+            var towersSpan = CollectionsMarshal.AsSpan(towers.Towers);
+            var posSW = towersSpan[0].Position;
+            var posSE = towersSpan[1].Position;
+            lastKnownTowerMidPoint = new WPos((posSW.X + posSE.X) * 0.5f, (posSW.Z + posSE.Z) * 0.5f);
+        }
+
         CurrentBaits.Clear();
         baiters.Clear();
-
-        if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex &&
-            shapes?.currentTowerSet == 8 && towers != null && towers.Towers.Count == 2)
-        {
-            var a = towers.Towers[0].Position;
-            var b = towers.Towers[1].Position;
-            lastKnownTowerMidPoint = new WPos((a.X + b.X) * 0.5f, (a.Z + b.Z) * 0.5f);
-        }
 
         if (aoesLocked)
         {
@@ -104,11 +104,37 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
         }
     }
 
+    public override void AddGlobalHints(Actor actor, GlobalHints hints)
+    {
+        if (aoesLocked || currentBait == BaitType.None || dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone)
+        {
+            return;
+        }
+
+        if (shapes?.currentTowerSet == 9 && ForsakenShapes.UseKorean)
+        {
+            hints.Add("Final bait: Set 8 midpoint + relative South 2y (Past / Future)");
+            return;
+        }
+
+        if (shapes?.currentTowerSet == 9 && dmuConfig.P2Forsaken != DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex)
+        {
+            hints.Add(currentBait == BaitType.Close
+                ? "Past's End: Bait CLOSE at A (stay)"
+                : "Future's End: Bait FAR at A (cross over)");
+            return;
+        }
+
+        hints.Add(currentBait == BaitType.Close
+            ? "Past's End: Bait CLOSE (between towers)"
+            : "Future's End: Bait FAR (away from towers)");
+    }
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         base.DrawArenaForeground(pcSlot, pc);
 
-        if (aoesLocked)
+        if (aoesLocked || dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.ForsakenNone)
         {
             return;
         }
@@ -126,25 +152,28 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
         // Final set displays safe spots differently compared to every other tower set
         if (shapes.currentTowerSet == 9)
         {
+            if (ForsakenShapes.UseKorean)
+            {
+                if (lastKnownTowerMidPoint is WPos finalMidpoint)
+                {
+                    var south = (finalMidpoint - Arena.Center).Normalized();
+                    Arena.ZoneCircleOutline(finalMidpoint + south * 2f, 1f, Colors.Safe, 2f);
+                }
+                return;
+            }
             if (dmuConfig.P2Forsaken is DMUConfig.P2ForsakenStrategy.Meow_Markerless or DMUConfig.P2ForsakenStrategy.Meow_DN_ZENITH_Markers)
             {
                 var waymark = WorldState.Waymarks.GetFieldMark((int)Waymark.A);
                 if (waymark is Vector3 way)
                 {
                     Arena.ZoneCircleOutline(new WPos(way), 1.0f, Colors.Safe, 2.0f);
+                    return;
                 }
-                return;
             }
 
-            if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex)
+            if (dmuConfig.P2Forsaken == DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex && lastKnownTowerMidPoint != null)
             {
-                if (lastKnownTowerMidPoint != null)
-                {
-                    // After tower 8 both Past and Future use the same southern spot.
-                    var finalMidpoint = lastKnownTowerMidPoint.Value;
-                    var south = (finalMidpoint - Arena.Center).Normalized();
-                    Arena.ZoneCircleOutline(finalMidpoint + south * 2.0f, 1.0f, Colors.Safe, 2.0f);
-                }
+                BaitSafeSpot(lastKnownTowerMidPoint.Value);
             }
             return;
         }
@@ -157,10 +186,9 @@ sealed class AllThingsEnding(BossModule module) : Components.GenericBaitAway(mod
         var posSW = towersSpan[0].Position;
         var posSE = towersSpan[1].Position;
         var midpoint = new WPos((posSW.X + posSE.X) * 0.5f, (posSW.Z + posSE.Z) * 0.5f);
-        lastKnownTowerMidPoint = midpoint;
 
         if (shapes.currentTowerSet == 8)
-        { // Just to collect the lastKnownTowerMidPoint otherwise it will be null
+        {
             return;
         }
 

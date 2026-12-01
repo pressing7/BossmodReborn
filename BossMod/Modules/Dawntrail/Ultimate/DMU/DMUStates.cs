@@ -1,9 +1,11 @@
 ﻿namespace BossMod.Dawntrail.Ultimate.DMU;
 
-sealed class DMUStates : StateMachineBuilder {
+sealed class DMUStates : StateMachineBuilder
+{
     private readonly DMU _module;
 
-    public DMUStates(DMU module) : base(module) {
+    public DMUStates(DMU module) : base(module)
+    {
         _module = module;
 
         SimplePhase(0u, Phase1, "P1")
@@ -24,7 +26,8 @@ sealed class DMUStates : StateMachineBuilder {
             .Raw.Update = () => _module.KefkaP5()?.IsDeadOrDestroyed == true;
     }
 
-    private void Phase1(uint id) {
+    private void Phase1(uint id)
+    {
         Phase1RevoltingRuinIII(id, 10.1f);
         Phase1GravenImage1(id + 0x1000u, 7.8f);
         Phase1LightOfJudgement(id + 0x2000u, 4.1f);
@@ -33,7 +36,8 @@ sealed class DMUStates : StateMachineBuilder {
         Phase1TeleTrouncing(id + 0x5000u, 6.9f);
     }
 
-    void Phase1RevoltingRuinIII(uint id, float delay) {
+    void Phase1RevoltingRuinIII(uint id, float delay)
+    {
         CastStart(id, AID.RevoltingRuinIIIFirstHit, delay, "RevoltingRuinIII")
             .ExecOnEnter<RevoltingRuinIIIFirst>(static o => o.EnableHints = true);
         ComponentCondition<RevoltingRuinIIIFirst>(id + 0x10, 5.1f, static o => o.NumCasts > 0, "1st Tankbuster Resolve")
@@ -43,7 +47,8 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<RevoltingRuinIIISecond>();
     }
 
-    void Phase1GravenImage1(uint id, float delay) {
+    void Phase1GravenImage1(uint id, float delay)
+    {
         Cast(id + 0x10, AID.GravenImage, delay, 3.0f, "Graven Image 1")
             .ActivateOnEnter<PulseWave>();
         CastStart(id + 0x20, AID.MysteryMagic, 3.2f, "MysteryMagic")
@@ -81,7 +86,8 @@ sealed class DMUStates : StateMachineBuilder {
             .ActivateOnExit<HyperDrive>(); // Activated early for pre-position movement
     }
 
-    void Phase1LightOfJudgement(uint id, float delay) {
+    void Phase1LightOfJudgement(uint id, float delay)
+    {
         Cast(id + 0x10u, AID.P1LightOfJudgment, delay, 5.0f, "LightOfJudgment")
             .ActivateOnEnter<LightOfJudgment>()
             .DeactivateOnExit<LightOfJudgment>();
@@ -91,7 +97,8 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<HyperDrive>();
     }
 
-    void Phase1Gravitas(uint id, float delay) {
+    void Phase1Gravitas(uint id, float delay)
+    {
         CastStart(id + 0x10, AID.GravenImage, 7.3f, "Graven Image 2")
             .ActivateOnEnter<BlizzardIIIBlowout>()
             .ExecOnEnter<BlizzardIIIBlowout>(static o => o.Risky = true)
@@ -133,16 +140,18 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<GravitationalWave>();
 
         ComponentCondition<DoubleTroubleTrapKnockback>(id + 0x120, 3.8f, static o => o.NumCasts == 2, "Stacks + Knockbacks")
-            .ExecOnExit<DoubleTroubleTrapStacks>(static o => o.resolving = false);
+            .ExecOnExit<DoubleTroubleTrapStacksGravitas>(static o => o.resolving = false);
 
         ComponentCondition<GravitasPuddles>(id + 0x130, 3.0f, static o => o.Puddles.Count == 0, "Puddle explosions")
-            .DeactivateOnExit<DoubleTroubleTrapStacks>() // Has to be deactivated later since it contains AI movement
+            .DeactivateOnExit<DoubleTroubleTrapStacksGravitas>() // Has to be deactivated later since it contains AI movement
             .DeactivateOnExit<DoubleTroubleTrapKnockback>() // Has to be deactivated later since it contains AI movement
             .DeactivateOnExit<GravitasPuddles>()
-            .ActivateOnExit<HyperDrive>(); // Activated early for pre-position movement
+            .ActivateOnExit<HyperDrive>() // Activated early for pre-position movement
+            .ExecOnExit<HyperDrive>(static o => o.IsSecondHyperdrive = true);
     }
 
-    void Phase1TeleTrouncing(uint id, float delay) {
+    void Phase1TeleTrouncing(uint id, float delay)
+    {
         Cast(id + 0x10u, AID.TeleTrouncing, delay, 5.0f, "TeleTrouncing")
             .ActivateOnEnter<TeleTrouncing>();
         ComponentCondition<TeleTrouncing>(id + 0x20, 7.8f, static o => o.NumCasts > 0, "First Arrows");
@@ -152,7 +161,7 @@ sealed class DMUStates : StateMachineBuilder {
             .ActivateOnExit<DoubleTroubleTrapKnockback>()
             .ExecOnExit<DoubleTroubleTrapStacksTeleTrouncing>(static o => o.resolving = true);
         ComponentCondition<DoubleTroubleTrapKnockback>(id + 0x50u, 5.4f, static o => o.NumCasts == 2, "Stacks + Knockbacks")
-            .ExecOnExit<DoubleTroubleTrapStacks>(static o => o.resolving = false)
+            .ExecOnExit<DoubleTroubleTrapStacksTeleTrouncing>(static o => o.resolving = false)
             .ActivateOnExit<TeleTrouncingTethers>();
 
         ComponentCondition<TeleTrouncingTethers>(id + 0x60u, 5.7f, static comp => !comp.Active, "Sleeps + Confusion Spreads - Start")
@@ -238,7 +247,9 @@ sealed class DMUStates : StateMachineBuilder {
         ComponentCondition<CatastrophicChoice>(id + 0x155u, 0.2f, static comp => comp.NumCasts > 0, "In/Out");
         ComponentCondition<Celestriad>(id + 0x160u, 5.8f, static comp => comp.NumCasts > 4, "2nd Tower Set");
         ComponentCondition<Celestriad>(id + 0x170u, 6.0f, static comp => comp.NumCasts > 8, "3rd Tower Set");
-        ComponentCondition<CatastrophicChoice>(id + 0x175u, 0.2f, static comp => comp.NumCasts > 1, "2nd In/Out");
+        ComponentCondition<CatastrophicChoice>(id + 0x175u, 0.2f, static comp => comp.NumCasts > 1, "2nd In/Out")
+            .DeactivateOnExit<Celestriad>()
+            .DeactivateOnExit<CatastrophicChoice>();
 
         ActorCast(id + 0x180u, _module.KefkaP5, AID.UltimaRepeaterCast, 4.0f, 4.0f, true, "Ultima Repeater")
             .ActivateOnEnter<UltimaRepeater>()
@@ -272,7 +283,7 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<MaddeningOrchestra>()
             .ActivateOnExit<ChaoticHolyFlareDiffusion>();
 
-        ComponentCondition<ChaoticHolyFlareDiffusion>(id + 0x270u, 3.5f, static comp => comp.NumCasts > 0, "Tank Baits Resolve")
+        ComponentCondition<ChaoticHolyFlareDiffusion>(id + 0x270u, 3.5f, static comp => comp.NumCasts >= 2, "Tank Baits Resolve")
             .DeactivateOnExit<ChaoticHolyFlareDiffusion>()
             .ActivateOnExit<FellForces>()
             .ExecOnExit<FellForces>(comp => comp.active = true);
@@ -280,13 +291,24 @@ sealed class DMUStates : StateMachineBuilder {
         ComponentCondition<FellForces>(id + 0x280u, 4.7f, static comp => comp.NumCasts > 0, "1st Auto Attack Stack");
         ComponentCondition<FellForces>(id + 0x290u, 3.1f, static comp => comp.NumCasts > 3, "2nd Auto Attack Stack");
         ComponentCondition<FellForces>(id + 0x300u, 3.1f, static comp => comp.NumCasts > 6, "3rd Auto Attack Stack")
-            .DeactivateOnExit<FellForces>()
-            .ActivateOnEnter<P5ForsakenBait>()
+            .DeactivateOnExit<FellForces>();
+
+        ActorCast(id + 0x310u, _module.KefkaP5, AID.ForsakenCast, 1.3f, 10.0f, true, "Forsaken")
             .ActivateOnEnter<P5ForsakenRaidWide>()
+            .DeactivateOnExit<P5ForsakenRaidWide>()
+            .ActivateOnEnter<P5ForsakenBait>()
             .ActivateOnEnter<P5ForsakenGround>()
             .ActivateOnEnter<P5ForsakenStack>();
 
-        Timeout(id + 0x500000u, 30.0f, "P5 Unknown");
+        ComponentCondition<P5ForsakenStack>(id + 0x320u, 5.1f, static comp => comp.NumFinishedStacks > 0, "Forsaken Stack 1");
+        ComponentCondition<P5ForsakenStack>(id + 0x330u, 8.2f, static comp => comp.NumFinishedStacks > 1, "Forsaken Stack 2");
+        ComponentCondition<P5ForsakenStack>(id + 0x340u, 8.2f, static comp => comp.NumFinishedStacks > 2, "Forsaken Stack 3");
+        ComponentCondition<P5ForsakenStack>(id + 0x350u, 8.2f, static comp => comp.NumFinishedStacks > 3, "Forsaken Stack 4")
+            .DeactivateOnExit<P5ForsakenStack>()
+            .DeactivateOnExit<P5ForsakenBait>()
+            .DeactivateOnExit<P5ForsakenGround>();
+
+        ActorCast(id + 0x360u, _module.KefkaP5, AID._Ability_ForsakenNull, 5.0f, 26.0f, true, "Enrage");
     }
 
     // TODO update raidwides to actually use actors instead since it should now be fixed and able to find the boss correctly
@@ -444,6 +466,7 @@ sealed class DMUStates : StateMachineBuilder {
 
         ActorCast(id + 0x30u, _module.ChaosP3, AID.TheDecisiveBattle, 0.2f, 3.0f, true)
             .ActivateOnEnter<TheDecisiveBattle>()
+            .ActivateOnEnter<P3Firewall>() // stays active for the whole phase, driven by statuses
             .DeactivateOnExit<TheDecisiveBattle>();
 
         ActorCast(id + 0x40u, _module.ChaosP3, AID.BowelsOfAgony, 14.4f, 5.0f, true, "Raidwide")
@@ -458,7 +481,7 @@ sealed class DMUStates : StateMachineBuilder {
         var state2 = Condition(id + 0x60u, 0.8f, () => Module.FindComponent<FireCrystal>()?.NumCasts > 0 || Module.FindComponent<WaterCrystal>()?.NumCasts > 0, "1st Crystal");
         DeactivateCrystalElement(state2);
 
-        ActorCast(id + 0x70u, _module.ExdeathP3, AID.ThunderIII, 3.4f, 5.0f, true, "Tankbuster cast")
+        ActorCast(id + 0x70u, _module.ExdeathP3, AID.ThunderIIITBCast, 3.4f, 5.0f, true, "Tankbuster cast")
             .ActivateOnEnter<ThunderIIITB>();
         ComponentCondition<ThunderIIITB>(id + 0x75u, 0.1f, static comp => comp.NumCasts > 0, "Tankbuster 1st hit");
         ComponentCondition<ThunderIIITB>(id + 0x80u, 3.0f, static comp => comp.NumCasts > 1, "Tankbuster 2nd hit")
@@ -522,7 +545,7 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<UltimaBlaster>()
             .DeactivateOnExit<UltimaBlasterLimitCut>();
 
-        ActorCast(id + 0x200u, _module.ExdeathP3, AID.ThunderIII, 1.0f, 5.0f, true, "Tankbuster cast")
+        ActorCast(id + 0x200u, _module.ExdeathP3, AID.ThunderIIITBCast, 1.0f, 5.0f, true, "Tankbuster cast")
             .ActivateOnEnter<ThunderIIITB>();
         ComponentCondition<ThunderIIITB>(id + 0x205u, 0.1f, static comp => comp.NumCasts > 0, "Tankbuster 1st hit");
         ComponentCondition<ThunderIIITB>(id + 0x210u, 3.1f, static comp => comp.NumCasts > 1, "Tankbuster 2nd hit")
@@ -552,7 +575,7 @@ sealed class DMUStates : StateMachineBuilder {
 
         ComponentCondition<BlackHole>(id + 0x270u, 7.4f, static comp => comp.NumCasts == 1, "Tethers set 1-1");
 
-        ActorCastStart(id + 0x280u, _module.ExdeathP3, AID.ThunderIII, 5.3f, true, "Tankbuster cast")
+        ActorCastStart(id + 0x280u, _module.ExdeathP3, AID.ThunderIIITBCast, 5.3f, true, "Tankbuster cast")
             .ActivateOnEnter<ThunderIIITB>();
         ComponentCondition<BlackHole>(id + 0x290u, 1.8f, static comp => comp.NumCasts > 1, "Tethers set 1-2");
         ComponentCondition<ThunderIIITB>(id + 0x295u, 3.2f, static comp => comp.NumCasts > 0, "Tankbuster 1st hit");
@@ -732,7 +755,7 @@ sealed class DMUStates : StateMachineBuilder {
             .DeactivateOnExit<ForsakenSolverSet2>()
             .ActivateOnEnter<AllThingsEnding>()
             .ActivateOnEnter<AllThingsEndingCasts>()
-            .ExecOnEnter<AllThingsEnding>(static comp => comp.aoesLocked = false);
+            .ExecOnExit<AllThingsEnding>(static comp => comp.aoesLocked = false);
 
         // Clones baits
         ComponentCondition<AllThingsEnding>(id + 0x140u, 5.4f, comp => comp.aoesLocked, "Boss/Clones baits");
@@ -755,15 +778,15 @@ sealed class DMUStates : StateMachineBuilder {
         ActorCastMulti(id + 0x170u, _module.BossP2, [AID.WingsOfDestructionLeft, AID.WingsOfDestructionRight], 3.1f, 4.0f, true, "Left / Right")
             .ActivateOnEnter<WingsOfDestructionLeftRight>()
             .DeactivateOnExit<WingsOfDestructionLeftRight>();
-        ComponentCondition<Trine>(id + 0x180u, 5.7f, static comp => comp.NumCasts == 10, "Trine 1 Explosions");
+        ComponentCondition<Trine>(id + 0x180u, 5.7f, static comp => comp.NumCasts >= 9, "Trine 1 Explosions");
         ActorCastStart(id + 0x190u, _module.BossP2, AID.WingsOfDestructionTB, 0.6f, true)
             .ActivateOnEnter<WingsOfDestructionTB>();
-        ComponentCondition<Trine>(id + 0x200u, 1.5f, static comp => comp.NumCasts == 13, "Trine 2 Explosions");
-        ComponentCondition<Trine>(id + 0x210u, 2.0f, static comp => comp.NumCasts == 22, "Trine 3 Explosions")
+        ComponentCondition<Trine>(id + 0x200u, 1.5f, static comp => comp.NumCasts >= 12, "Trine 2 Explosions");
+        ComponentCondition<Trine>(id + 0x210u, 2.0f, static comp => comp.NumCasts >= 21, "Trine 3 Explosions")
             .DeactivateOnExit<Trine>();
         ComponentCondition<WingsOfDestructionTB>(id + 0x220u, 0.6f, comp => comp.NumCasts > 0, "Tankbuster")
             .DeactivateOnExit<WingsOfDestructionTB>();
-        ActorCast(id + 0x220u, _module.BossP2, AID.UltimateEmbrace, 2.1f, 5.0f, true, "Tankbuster")
+        ActorCast(id + 0x230u, _module.BossP2, AID.UltimateEmbrace, 2.1f, 5.0f, true, "Tankbuster")
             .ActivateOnEnter<UltimateEmbrace>()
             .DeactivateOnExit<UltimateEmbrace>();
 
