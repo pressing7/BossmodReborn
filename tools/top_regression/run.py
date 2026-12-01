@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production TOP P1/P2/P3 assignments without the game or plugin build."""
+"""Exercise production TOP P1/P2/P3/P5 Delta assignments without the game or plugin build."""
 import argparse
 import importlib.util
 import os
@@ -34,6 +34,8 @@ def prepare(dest):
     source += extract.block(enums, r'^public enum SID\b[^\n]*')
     source += extract.block(enums, r'^public enum IconID\b[^\n]*')
     source += extract.block(enums, r'^public enum AID\b[^\n]*')
+    source += extract.block(enums, r'^public enum OID\b[^\n]*')
+    source += extract.block(enums, r'^public enum TetherID\b[^\n]*')
     config = read(TOP / 'TOPConfig.cs')
     source += '\npublic class TOPConfig {\n'
     for line in config.splitlines():
@@ -95,8 +97,9 @@ def prepare(dest):
         public bool InFirstGroup(int slot) => _firstGroup[slot];
     ''' + extract.method(stacks, 'OnEventIcon') + '\n}\n'
     source += extract.klass(read(TOP / 'P3OversampledWaveCannon.cs'), 'P3OversampledWaveCannon') + '\n'
+    source += extract.klass(read(TOP / 'P5Delta.cs'), 'P5Delta') + '\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
-    for name in ['Program.cs', 'Stubs.cs']:
+    for name in ['Program.cs', 'Delta.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
     (dest / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
