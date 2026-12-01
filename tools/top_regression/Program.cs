@@ -19,8 +19,10 @@ static class Program
     {
         var config = Service.Config.Get<TOPConfig>();
         Check(config.P1ProgramLoopGlobalPriority && config.P1PantokratorGlobalPriority,"Existing global priority settings default to true");
-        Groups(); Pantokrator(); Tethers(); WaveCannons();
-        Console.WriteLine($"PASS: {checks} assertions; TOP P1 pair priorities, six flame axes, tether guides, final role positions.");
+        Check(config.P2PartySynergyGlobalPriority,"P2 uses global priority by default");
+        Check(config.P2PartySynergyG2ReverseAll && !config.P2PartySynergyStackSwapSouth,"P2 reverses G2 and swaps northern stack by default");
+        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy();
+        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities, P1 positions, P2 symbols/eye positions/northern stack swaps.");
     }
 
     private static void Groups()
@@ -30,6 +32,7 @@ static class Program
         int[] roles = [0,1,2,3,4,5,6,7];
         int[] priority = [2,0,1,4,5,6,7,3]; // H1, MT, OT, M1, M2, R1, R2, H2
         uint[] statuses = [(uint)SID.InLine1,(uint)SID.InLine2,(uint)SID.InLine3,(uint)SID.InLine4];
+        uint[] icons = [(uint)IconID.PartySynergyCircle,(uint)IconID.PartySynergyTriangle,(uint)IconID.PartySynergySquare,(uint)IconID.PartySynergyCross];
         void Visit(int index)
         {
             if (index<8)
@@ -43,13 +46,20 @@ static class Program
                 return;
             }
             var module = new BossModule();
-            P1CommonAssignments[] components = [new P1ProgramLoop(module),new P1Pantokrator(module)];
+            CommonAssignments[] components = [new P1ProgramLoop(module),new P1Pantokrator(module),new P2PartySynergy(module)];
             foreach(var component in components)
             {
                 for(int i=7;i>=0;--i)
                 {
                     var status = new ActorStatus { ID=statuses[i/2] };
-                    component.OnStatusGain(new Actor((ulong)slots[roles[i]]),ref status);
+                    var actor = new Actor((ulong)slots[roles[i]]);
+                    if (component is P2PartySynergy)
+                    {
+                        component.OnEventIcon(actor,icons[i/2],actor.InstanceID);
+                        Check(component.PlayerStates[slots[roles[i]]].Order==i/2+1,"P2 icon order is circle/triangle/square/cross");
+                    }
+                    else
+                        component.OnStatusGain(actor,ref status);
                 }
                 for(int i=0;i<8;i+=2)
                 {
@@ -120,6 +130,51 @@ static class Program
         Check(module.Arena.Drawn.Count==0,"Invalid roles have no final guide");roles.Slots=oldSlots;
         guide.DrawArenaForeground(-1,new Actor());guide.DrawArenaForeground(8,new Actor());
         Check(module.Arena.Drawn.Count==0,"Invalid viewer slots ignored");
+    }
+
+    private static void PartySynergy()
+    {
+        var module=new BossModule();
+        var synergy=new P2PartySynergy(module);
+        // Explicit slots isolate spatial ordering and stack swaps from role priority, tested above.
+        for(int slot=0;slot<8;++slot)
+            synergy.PlayerStates[slot]=new CommonAssignments.PlayerState { Order=slot%4+1, Group=slot/4+1 };
+        foreach(var glitch in new[]{P2PartySynergy.Glitch.Mid,P2PartySynergy.Glitch.Remote})
+        {
+            synergy.ActiveGlitch=glitch;
+            foreach(float eyeAngle in new[]{0f,90f,217f})
+            {
+                var laser=new P2PartySynergyOpticalLaser(module,synergy,new Actor(99,At(Center,eyeAngle,20)));
+                for(int slot=0;slot<8;++slot)
+                {
+                    bool reverse=glitch==P2PartySynergy.Glitch.Remote && slot>=4;
+                    int row=reverse?3-slot%4:slot%4;
+                    float north=15-row*10;
+                    float side=glitch==P2PartySynergy.Glitch.Remote && row is 1 or 2?17.5f:11f;
+                    if(slot<4)side=-side;
+                    var expected=At(Center,eyeAngle,north)+(At(Center,eyeAngle+90,side)-Center);
+                    Near(laser.Position(slot),expected,"P2 laser position follows circle/triangle/square/cross rows and eye rotation");
+                }
+            }
+            // Every pair of stack targets, in both icon arrival orders.
+            for(int a=0;a<8;++a)for(int b=a+1;b<8;++b)for(int flip=0;flip<2;++flip)
+            {
+                var stacks=new P2PartySynergyEfficientBladework(module,synergy);
+                stacks.OnEventIcon(new Actor((ulong)(flip==0?a:b)),(uint)IconID.Spotlight,0);
+                stacks.OnEventIcon(new Actor((ulong)(flip==0?b:a)),(uint)IconID.Spotlight,0);
+                int swappedOrder=0;
+                if(a/4==b/4)
+                {
+                    bool reverse=glitch==P2PartySynergy.Glitch.Remote && a>=4;
+                    swappedOrder=(reverse?b:a)%4+1;
+                }
+                for(int slot=0;slot<8;++slot)
+                {
+                    bool expected=(slot<4)^(slot%4+1==swappedOrder);
+                    Check(stacks.InFirstGroup(slot)==expected,"Only the northern stack target and its symbol partner swap");
+                }
+            }
+        }
     }
 
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production TOP P1 assignments/positions without the game or plugin build."""
+"""Exercise production TOP P1/P2 assignments/positions without the game or plugin build."""
 import argparse
 import importlib.util
 import os
@@ -32,10 +32,11 @@ def prepare(dest):
     source = 'namespace BossMod.Endwalker.Ultimate.TOP;\n'
     enums = read(TOP / 'TOPEnums.cs')
     source += extract.block(enums, r'^public enum SID\b[^\n]*')
+    source += extract.block(enums, r'^public enum IconID\b[^\n]*')
     config = read(TOP / 'TOPConfig.cs')
     source += '\npublic class TOPConfig {\n'
     for line in config.splitlines():
-        if re.match(r'    public (?:bool|GroupAssignmentUnique) P1', line):
+        if re.match(r'    public (?:bool|GroupAssignmentUnique) P[12]', line):
             source += line + '\n'
     source += '}\n'
 
@@ -62,6 +63,36 @@ def prepare(dest):
     source += '''sealed class P1WaveCannonKyrios(BossModule module) : BossComponent(module) {
         private readonly PartyRolesConfig _roles = Service.Config.Get<PartyRolesConfig>();
     ''' + extract.method(wave, 'DrawArenaForeground') + '\n}\n'
+    original = read(TOP / 'P2PartySynergy.cs')
+    synergy = extract.klass(original, 'P2PartySynergy')
+    source += '''sealed class P2PartySynergy(BossModule module) : CommonAssignments(module) {
+        public enum Glitch { Unknown, Mid, Remote }
+        public Glitch ActiveGlitch;
+        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
+    '''
+    for name in ['Assignments', 'OnEventIcon', 'GetNorthSouthOrder']:
+        source += extract.method(synergy, name) + '\n'
+    source += '}\n'
+    laser = extract.klass(original, 'P2PartySynergyOpticalLaser')
+    source += '''sealed class P2PartySynergyOpticalLaser(BossModule module, P2PartySynergy synergy, Actor eye) : BossComponent(module) {
+        private readonly P2PartySynergy? _synergy = synergy;
+        private readonly Actor? _source = eye;
+        private readonly DateTime _activation = new(2026,12,1);
+        public WPos Position(int slot) => Arena.Center + AssignedPosition(slot);
+    ''' + extract.method(laser, 'AssignedPosition') + '\n}\n'
+    stacks = extract.klass(original, 'P2PartySynergyEfficientBladework')
+    source += '''sealed class P2PartySynergyEfficientBladework : BossComponent {
+        private readonly P2PartySynergy? _synergy;
+        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
+        private int _firstStackSlot = -1;
+        private BitMask _firstGroup;
+        private string _swaps = "";
+        public P2PartySynergyEfficientBladework(BossModule module, P2PartySynergy synergy) : base(module) {
+            _synergy = synergy;
+            for (int slot=0;slot<8;++slot) if (synergy.PlayerStates[slot].Group==1) _firstGroup.Set(slot);
+        }
+        public bool InFirstGroup(int slot) => _firstGroup[slot];
+    ''' + extract.method(stacks, 'OnEventIcon') + '\n}\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
     for name in ['Program.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
