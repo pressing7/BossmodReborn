@@ -3,6 +3,9 @@
 [ConfigDisplay(Order = 0x210, Parent = typeof(EndwalkerConfig))]
 public sealed class TOPConfig() : ConfigNode()
 {
+    [PropertyDisplay("P1 한섭 공략", tooltip: "H1 > MT > OT > M1 > M2 > R1 > R2 > H2. 아래의 기존 P1 우선순위·판토 방향 설정 대신 한섭 배치를 사용합니다.")]
+    public bool P1KoreanStrategy = true;
+
     [PropertyDisplay("P1 Program Loop: assignments (G1 CW from NW, G2 CCW by default, in case of conflict 'lower' number flexes)")]
     [GroupDetails(["G1 prio1", "G1 prio2", "G1 prio3", "G1 prio4", "G2 prio1", "G2 prio2", "G2 prio3", "G2 prio4"])]
     [GroupPreset("LPDU (global): M1>M2>MT>OT>R1>R2>H1>H2", [5, 4, 1, 0, 7, 6, 3, 2])]
