@@ -60,13 +60,13 @@ sealed class P2PartySynergy(BossModule module) : CommonAssignments(module)
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
-        // assuming standard 'blue-purple-orange-green' order
+        // North to south: circle, triangle, square, cross (G2 reverses for Remote Glitch).
         var order = iconID switch
         {
-            (uint)IconID.PartySynergyCross => 1,
-            (uint)IconID.PartySynergySquare => 2,
-            (uint)IconID.PartySynergyCircle => 3,
-            (uint)IconID.PartySynergyTriangle => 4,
+            (uint)IconID.PartySynergyCircle => 1,
+            (uint)IconID.PartySynergyTriangle => 2,
+            (uint)IconID.PartySynergySquare => 3,
+            (uint)IconID.PartySynergyCross => 4,
             _ => 0
         };
         Assign(actor, order);

@@ -7,6 +7,7 @@ namespace BossMod
         public ulong InstanceID = id;
         public WPos Position = position;
         public Angle Rotation;
+        public string Name = "Test player";
     }
     public struct ActorStatus { public uint ID; }
     public class PartyState
@@ -15,6 +16,7 @@ namespace BossMod
         public class Member { public ulong ContentId; }
         public Member[] Members = Enumerable.Range(0,8).Select(i => new Member { ContentId = (ulong)i }).ToArray();
         public int FindSlot(ulong id) => (int)id;
+        public Actor? this[int slot] => slot is >=0 and <8 ? new Actor((ulong)slot) : null;
     }
     public class PartyRolesConfig
     {
@@ -71,6 +73,7 @@ namespace BossMod
         public virtual void AddHints(int slot,Actor actor,TextHints hints) {}
         public virtual PlayerPriority CalcPriority(int slot,Actor pc,int playerSlot,Actor player,ref uint customColor) => PlayerPriority.Normal;
         public virtual void OnStatusGain(Actor actor,ref ActorStatus status) {}
+        public virtual void OnEventIcon(Actor actor,uint iconID,ulong targetID) {}
         public virtual void DrawArenaForeground(int slot,Actor actor) {}
     }
 }

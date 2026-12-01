@@ -23,20 +23,20 @@ public sealed class TOPConfig() : ConfigNode()
 
     [PropertyDisplay("P2 Party Synergy: assignments (G1 left, G2 right if looking at eye, in case of conflict 'lower' number flexes)")]
     [GroupDetails(["G1 prio1", "G1 prio2", "G1 prio3", "G1 prio4", "G2 prio1", "G2 prio2", "G2 prio3", "G2 prio4"])]
-    [GroupPreset("LPDU (light parties): flex R>M>H", [3, 7, 2, 6, 1, 5, 0, 4])]
+    [GroupPreset("H1>MT>OT>M1>M2>R1>R2>H2 (global)", [6, 5, 7, 0, 4, 3, 2, 1])]
     [GroupPreset("NA (HRMT conga)", [0, 4, 3, 7, 1, 5, 2, 6])]
-    public GroupAssignmentUnique P2PartySynergyAssignments = new() { Assignments = [3, 7, 2, 6, 1, 5, 0, 4] };
+    public GroupAssignmentUnique P2PartySynergyAssignments = new() { Assignments = [6, 5, 7, 0, 4, 3, 2, 1] };
 
     [PropertyDisplay("P2 Party Synergy: use global priority instead - consider G1 lower-numbered than G2 (so G1 more likely to flex)")]
-    public bool P2PartySynergyGlobalPriority = false;
+    public bool P2PartySynergyGlobalPriority = true;
 
     [PropertyDisplay("P2 Party Synergy: G2 order for Remote Glitch (far tether)")]
-    [PropertyCombo("GPOB (only B and G swap) (NA)", "GOPB (reverse order) (LPDU)")]
+    [PropertyCombo("Cross/Triangle/Square/Circle (swap ends only)", "Cross/Square/Triangle/Circle (reverse order)")]
     public bool P2PartySynergyG2ReverseAll = true;
 
     [PropertyDisplay("P2 Party Synergy: Swap priority if both stacks are in the same group")]
     [PropertyCombo("Northernmost pair (NA)", "Southernmost pair (LPDU)")]
-    public bool P2PartySynergyStackSwapSouth = true;
+    public bool P2PartySynergyStackSwapSouth = false;
 
     [PropertyDisplay("P3 Intermission: spread/stack spot assignments, from West to East")]
     [GroupDetails(["1", "2", "3", "4", "5", "6", "7", "8"])]
