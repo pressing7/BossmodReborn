@@ -27,7 +27,7 @@ jobs:
           dotnet-quality: preview
       - name: Test Korean assignments and event ordering
         run: python tools/dmu_regression/run.py
-      - name: Test Korean TOP assignments, monitors, Delta and Sigma
+      - name: Test Korean TOP assignments, monitors and P5 positions
         run: python tools/top_regression/run.py
       - name: Download Dalamud references
         shell: pwsh

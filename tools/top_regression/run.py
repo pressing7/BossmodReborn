@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production TOP P1/P2/P3/P5 Delta/Sigma assignments without the game or plugin build."""
+"""Exercise production TOP P1/P2/P3/P5 Delta/Sigma/Omega assignments without the game or plugin build."""
 import argparse
 import importlib.util
 import os
@@ -114,8 +114,23 @@ def prepare(dest):
     for name in ['DrawArenaForeground', 'OnStatusGain', 'SafeSpots']:
         source += extract.method(final, name) + '\n'
     source += '}\n'
+    # Production Omega monitor-position and lifecycle methods; the host supplies
+    # the selected near/far actors without duplicating shared debuff tracking.
+    omega = extract.klass(read(TOP / 'P5Omega.cs'), 'P5OmegaOversampledWaveCannon')
+    source += """sealed class P5OmegaNearDistantWorld(BossModule module) : BossComponent(module) {
+        public Actor? NearWorld, DistantWorld;
+    }
+    sealed class P5OmegaOversampledWaveCannon(BossModule module) : BossComponent(module) {
+        private readonly P5OmegaNearDistantWorld? _ndw = module.FindComponent<P5OmegaNearDistantWorld>();
+        private Actor? _boss;
+        private Angle _bossAngle;
+        private readonly List<WPos> Spreads = [];
+    """
+    for name in ['DrawArenaForeground', 'OnCastStarted', 'OnEventCast', 'SafeSpots']:
+        source += extract.method(omega, name) + '\n'
+    source += '}\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
-    for name in ['Program.cs', 'Delta.cs', 'Sigma.cs', 'Stubs.cs']:
+    for name in ['Program.cs', 'Delta.cs', 'Sigma.cs', 'Omega.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
     (dest / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>

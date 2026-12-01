@@ -230,23 +230,24 @@ sealed class P5OmegaOversampledWaveCannon(BossModule module) : Components.Unifor
 
         var center = Arena.Center;
         var rot = _boss.Rotation;
+        var offset = (_bossAngle.Rad > 0f ? 10f : -10f).Degrees(); // mirror the 10-degree spacing with the monitor side
         if (actor == _ndw.NearWorld)
         {
             return [center + 10f * (rot - _bossAngle).ToDirection()];
         }
         else if (actor == _ndw.DistantWorld)
         {
-            return [center + 10f * (rot + 2.05f * _bossAngle).ToDirection()];
+            return [center + 10f * (rot + 2f * _bossAngle + offset).ToDirection()];
         }
         else
         {
             return
             [
                 // TODO: assignments...
-                center + 19f * (rot - 0.05f * _bossAngle).ToDirection(), // '1' - first distant
-                center + 19f * (rot - 0.95f * _bossAngle).ToDirection(), // '2' - first near
-                center + 19f * (rot - 1.05f * _bossAngle).ToDirection(), // '3' - second near
-                center + 19f * (rot - 1.95f * _bossAngle).ToDirection(), // '4' - second distant
+                center + 19f * (rot - offset).ToDirection(), // '1' - first distant
+                center + 19f * (rot - _bossAngle + offset).ToDirection(), // '2' - first near
+                center + 19f * (rot - _bossAngle - offset).ToDirection(), // '3' - second near
+                center + 19f * (rot - 2f * _bossAngle + offset).ToDirection(), // '4' - second distant
                 center + 15f * (rot + 0.50f * _bossAngle).ToDirection(), // first soaker
                 center + 15f * (rot + 1.50f * _bossAngle).ToDirection(), // second soaker
             ];
