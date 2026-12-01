@@ -11,6 +11,7 @@ static partial class Program
 
     private static void Sigma()
     {
+        SigmaFinal();
         // Pair members deliberately do not follow party-list order.
         int[] slots=[5,1,7,3,0,6,2,4];
         IconID[] icons=[IconID.PartySynergyCircle,IconID.PartySynergyTriangle,IconID.PartySynergySquare,IconID.PartySynergyCross];
@@ -88,6 +89,49 @@ static partial class Program
                     for(int rotation=0;rotation<16;++rotation)
                         SigmaTowers(module,sigma,remote,rotation*22.5f);
             }
+        }
+    }
+
+    private static void SigmaFinal()
+    {
+        for(int heading=0;heading<16;++heading)foreach(bool clockwise in new[]{false,true})
+        {
+            var module=new BossModule();
+            float start=heading*22.5f,sign=clockwise?1:-1;
+            var lasers=new P5SigmaRearLasers(module) {
+                StartingDir=Angle.FromDirection(At(Center,start,1)-Center),
+                Rotation=(clockwise?-9f:9f).Degrees()
+            };
+            module.Components.Add(lasers);
+            var guide=new P5SigmaNearDistantWorld(module) { NearWorld=module.Raid.Actors[0],DistantWorld=module.Raid.Actors[1] };
+            WPos[] Spots(int slot)
+            {
+                module.Arena.Drawn.Clear();guide.DrawArenaForeground(slot,module.Raid.Actors[slot]);
+                return module.Arena.Drawn.ToArray();
+            }
+            Near(Spots(0).Single(),At(Center,start+90*sign,19),"Legacy Sigma near initial radius19 at quarter turn");
+            Near(Spots(1).Single(),At(Center,start+180,10),"Legacy Sigma far initial radius10 opposite laser start");
+            WPos[] common=[At(Center,start,19),At(Center,start+54*sign,19),At(Center,start+36*sign,19)];
+            WPos[] extra=[At(Center,start+180,19),At(Center,start+180+45*sign,19),At(Center,start+180-45*sign,19)];
+            for(int slot=2;slot<8;++slot)
+            {
+                var candidates=Spots(slot);
+                Check(candidates.Length==3,"No Dynamis gives three final candidates");
+                for(int j=0;j<3;++j)Near(candidates[j],common[j],"Legacy common Sigma candidate");
+                var status=new ActorStatus{ID=(uint)SID.QuickeningDynamis};
+                guide.OnStatusGain(module.Raid.Actors[slot],ref status);
+                candidates=Spots(slot);
+                Check(candidates.Length==6,"Dynamis gives six final candidates");
+                for(int j=0;j<3;++j)
+                {
+                    Near(candidates[j],common[j],"Dynamis preserves common candidates");
+                    Near(candidates[j+3],extra[j],"Dynamis adds opposite-side candidates");
+                }
+            }
+            var missingModule=new BossModule();
+            var missing=new P5SigmaNearDistantWorld(missingModule);
+            missing.DrawArenaForeground(0,missingModule.Raid.Actors[0]);
+            Check(missingModule.Arena.Drawn.Count==0,"No final candidates without laser component");
         }
     }
 

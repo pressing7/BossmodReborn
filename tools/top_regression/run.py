@@ -100,6 +100,20 @@ def prepare(dest):
     source += extract.klass(read(TOP / 'P5Delta.cs'), 'P5Delta') + '\n'
     for name in ['P5Sigma', 'P5SigmaTowers']:
         source += extract.klass(read(TOP / 'P5Sigma.cs'), name) + '\n'
+    # Exercise the production final-position methods; shared near/far event targeting
+    # and rotating-laser rendering are outside this geometry harness.
+    final = extract.klass(read(TOP / 'P5Sigma.cs'), 'P5SigmaNearDistantWorld')
+    source += """sealed class P5SigmaRearLasers(BossModule module) : BossComponent(module) {
+        public Angle StartingDir, Rotation;
+    }
+    sealed class P5SigmaNearDistantWorld(BossModule module) : BossComponent(module) {
+        private readonly P5SigmaRearLasers? _lasers = module.FindComponent<P5SigmaRearLasers>();
+        private BitMask _dynamisStacks;
+        public Actor? NearWorld, DistantWorld;
+    """
+    for name in ['DrawArenaForeground', 'OnStatusGain', 'SafeSpots']:
+        source += extract.method(final, name) + '\n'
+    source += '}\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
     for name in ['Program.cs', 'Delta.cs', 'Sigma.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')

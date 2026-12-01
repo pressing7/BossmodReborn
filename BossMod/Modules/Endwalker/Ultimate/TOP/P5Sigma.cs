@@ -424,24 +424,24 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
         var rot = _lasers.Rotation;
         if (actor == NearWorld)
         {
-            return [center + 10f * (startdir + 10f * rot).ToDirection()];
+            return [center + 19f * (startdir + 10f * rot).ToDirection()];
         }
         else if (actor == DistantWorld)
         {
-            return [center + 10f * startdir.ToDirection()];
+            return [center - 10f * startdir.ToDirection()];
         }
         else
         {
             var safespots = new List<WPos>
             {
-                // TODO: figure out a way to assign safespots - for now, assume no-dynamis always go south (and so can be second far baiters or any near baiters), dynamis can go anywhere
-                center + 19f * startdir.ToDirection(), // '4' - second far bait spot
-                center + 19f * (startdir + 9f * rot).ToDirection(), // '2' - first near bait spot
-                center + 19f * (startdir + 11f * rot).ToDirection() // '3' - second near bait spot
+                // Candidate locations from the Korean layout; individual bait assignments are not fixed here.
+                center + 19f * startdir.ToDirection(), // first far bait spot
+                center + 19f * (startdir + 6f * rot).ToDirection(), // '2' - first near bait spot
+                center + 19f * (startdir + 4f * rot).ToDirection() // '3' - second near bait spot
             };
             if (_dynamisStacks[slot])
             {
-                safespots.Add(center - 19f * startdir.ToDirection()); // '1' - first far bait spot
+                safespots.Add(center - 19f * startdir.ToDirection()); // second far bait spot
                 safespots.Add(center - 19f * (startdir + 5f * rot).ToDirection()); // first (far) laser bait spot
                 safespots.Add(center - 19f * (startdir - 5f * rot).ToDirection()); // second (stay) laser bait spot
             }
