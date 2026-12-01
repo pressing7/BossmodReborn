@@ -5,13 +5,25 @@ namespace BossMod
     public class Actor(ulong id = 0, WPos position = default)
     {
         public ulong InstanceID = id;
+        public uint OID;
+        public List<ActorStatus> Statuses = [];
+        public ActorStatus? FindStatus<T>(T status) where T:Enum
+        {
+            uint id=Convert.ToUInt32(status);
+            foreach(var s in Statuses) if(s.ID==id)return s;
+            return null;
+        }
         public WPos Position = position;
         public Angle Rotation;
         public string Name = "Test player";
     }
     public struct ActorStatus { public uint ID; }
     public struct ActionID { public uint ID; }
-    public class ActorCastInfo { public ActionID Action; public float RemainingTime=10; }
+    public class ActorCastInfo { public ActionID Action; public float RemainingTime=10; public Angle Rotation; }
+    public class ActorCastEvent { public ActionID Action; public ulong MainTargetID; }
+    public struct ActorTetherInfo { public uint ID; public ulong Target; }
+    public class ActorCollection(PartyState party) { public Actor? Find(ulong id) => party.Actors.FirstOrDefault(a=>a.InstanceID==id); }
+    public class WorldState(PartyState party) { public ActorCollection Actors = new(party); }
     public class PartyState
     {
         public const int MaxPartySize = 8;
@@ -51,6 +63,11 @@ namespace BossMod
     }
     public static class Extensions
     {
+        public static (int,Actor?) Closest(this List<(int slot,Actor actor)> party,WPos position)
+        {
+            var p=party.MinBy(p=>(p.actor.Position-position).LengthSq());
+            return (p.slot,p.actor);
+        }
         public static ref T Ref<T>(this List<T> list,int index) => ref CollectionsMarshal.AsSpan(list)[index];
         public static BitMask Mask(this List<(int slot,Actor actor)> party)
         {
@@ -63,6 +80,7 @@ namespace BossMod
     {
         public WPos Center = new(100,100);
         public List<WPos> Drawn = [];
+        public void AddLine(WPos a,WPos b) {}
         public void ZoneCircleOutline(WPos position,float radius,uint color) => Drawn.Add(position);
     }
     public class BossModule
@@ -100,7 +118,14 @@ namespace BossMod
         protected BossModule Module = module;
         protected Arena Arena => Module.Arena;
         protected PartyState Raid => Module.Raid;
-        public enum PlayerPriority { Irrelevant, Danger, Normal }
+        protected WorldState WorldState => new(Module.Raid);
+        protected void ReportError(string error) => throw new Exception(error);
+        public enum PlayerPriority { Irrelevant, Danger, Normal, Interesting }
+        public virtual void OnActorCreated(Actor actor) {}
+        public virtual void OnTethered(Actor actor,in ActorTetherInfo tether) {}
+        public virtual void OnUntethered(Actor actor,in ActorTetherInfo tether) {}
+        public virtual void OnEventCast(Actor actor,ActorCastEvent spell) {}
+        public virtual void OnActorPlayActionTimelineEvent(Actor actor,ushort id) {}
         public virtual void AddHints(int slot,Actor actor,TextHints hints) {}
         public virtual PlayerPriority CalcPriority(int slot,Actor pc,int playerSlot,Actor player,ref uint customColor) => PlayerPriority.Normal;
         public virtual void OnStatusGain(Actor actor,ref ActorStatus status) {}

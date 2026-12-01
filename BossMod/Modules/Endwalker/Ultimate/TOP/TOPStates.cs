@@ -380,7 +380,7 @@ sealed class TOPStates : StateMachineBuilder
 
         ComponentCondition<P5DeltaSwivelCannon>(id + 0x80u, 2.4f, static comp => comp.AOE.Length != 0)
             .ActivateOnEnter<P5DeltaSwivelCannon>();
-        // third tether break happens somewhere here (inner green)
+        // Outer green breaks here after both Ruin debuffs expire; P5Delta gates its meeting guide.
         ComponentCondition<P5DeltaSwivelCannon>(id + 0x82u, 10, static comp => comp.AOE.Length == 0, "Cleave")
             .ActivateOnEnter<P5NearDistantWorld>()
             .DeactivateOnExit<P5DeltaSwivelCannon>();
@@ -391,7 +391,7 @@ sealed class TOPStates : StateMachineBuilder
         ActorTargetable(id + 0x90u, _module.BossP5, true, 2.2f, "Boss reappears")
             .DeactivateOnExit<P5Delta>()
             .SetHint(StateMachine.StateHint.DowntimeEnd);
-        // fourth tether break happens somewhere here, after mechanic ends
+        // Inner green breaks after the near/far mechanic ends.
     }
 
     private void P5RunMiSigma(uint id, float delay)

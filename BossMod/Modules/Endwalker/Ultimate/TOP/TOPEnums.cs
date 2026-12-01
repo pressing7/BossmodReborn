@@ -284,6 +284,9 @@ public enum SID : uint
     OversampledWaveCannonLoadingL = 3453, // none->player, extra=0x0, cleaves left side
     HelloNearWorld = 3442, // none->player, extra=0x0
     HelloDistantWorld = 3443, // none->player, extra=0x0
+    TwiceComeRuin = 2534, // Ruin statuses must expire on both partners before the outer green tether breaks
+    ThriceComeRuin = 2530,
+    ThriceComeRuin2 = 3478,
     QuickeningDynamis = 3444, // Helper->player, extra=0x1/0x2/0x3
 }
 

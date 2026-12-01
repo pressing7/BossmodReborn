@@ -1,7 +1,7 @@
 using BossMod;
 using BossMod.Endwalker.Ultimate.TOP;
 
-static class Program
+static partial class Program
 {
     private static int checks;
     private static readonly WPos Center = new(100,100);
@@ -21,8 +21,8 @@ static class Program
         Check(config.P1ProgramLoopGlobalPriority && config.P1PantokratorGlobalPriority,"Existing global priority settings default to true");
         Check(config.P2PartySynergyGlobalPriority,"P2 uses global priority by default");
         Check(config.P2PartySynergyG2ReverseAll && !config.P2PartySynergyStackSwapSouth,"P2 reverses G2 and swaps northern stack by default");
-        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors();
-        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing.");
+        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors(); Delta();
+        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing; P5 Delta swaps, Ruin gating, clockwise layouts and near/far chains.");
     }
 
     private static void Groups()

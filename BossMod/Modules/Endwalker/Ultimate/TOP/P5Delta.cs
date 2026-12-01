@@ -1,6 +1,6 @@
 ﻿namespace BossMod.Endwalker.Ultimate.TOP;
 
-// note: this is all very tied to LPDU strat
+// Korean Delta assignments, relative to the optical unit (north).
 sealed class P5Delta(BossModule module) : BossComponent(module)
 {
     public enum PairAssignment { None, Inner, Outer }
@@ -39,6 +39,13 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
         return pcState.PartnerSlot == playerSlot ? PlayerPriority.Interesting
             : !ExplosionsBaited && pcState.SideAssignment != SideAssignment.None && pcState.IsLocal == playerState.IsLocal && pcState.SideAssignment == playerState.SideAssignment ? PlayerPriority.Danger
             : PlayerPriority.Normal;
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        var p = Players[slot];
+        if (_swivelCannonSafeDir != default && p.IsLocal && p.PairAssignment == PairAssignment.Outer && !p.TetherBroken)
+            hints.Add(CanBreakOuterTether(slot) ? "Break tether with partner!" : "Wait for both Ruin debuffs to expire!", false);
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -216,15 +223,17 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
                 Players[s2].SideAssignment = p12n ? SideAssignment.South : SideAssignment.North;
             }
         }
-        // 3. swap inner north/south if needed
+        // 3. inner players stay; matching fists make the outer players swap north/south.
+        var innerLocal = _localTethers.MinBy(pairToOffsetX);
+        var innerRemote = _remoteTethers.MinBy(pairToOffsetX);
         foreach (ref var p in Players.AsSpan())
         {
-            if (p.PairAssignment != PairAssignment.Inner)
-                continue; // outer stay where they are
+            if (p.PairAssignment != PairAssignment.Outer)
+                continue;
 
-            var outerSlots = p.IsLocal ? outerLocal : outerRemote;
-            var nearbyOuterSlot = Players[outerSlots.Item1].SideAssignment == p.SideAssignment ? outerSlots.Item1 : outerSlots.Item2;
-            if (p.RocketPunch?.OID == Players[nearbyOuterSlot].RocketPunch?.OID)
+            var innerSlots = p.IsLocal ? innerLocal : innerRemote;
+            var nearbyInnerSlot = Players[innerSlots.Item1].SideAssignment == p.SideAssignment ? innerSlots.Item1 : innerSlots.Item2;
+            if (p.RocketPunch != null && p.RocketPunch.OID == Players[nearbyInnerSlot].RocketPunch?.OID)
             {
                 // swap side
                 p.SideAssignment = p.SideAssignment == SideAssignment.North ? SideAssignment.South : SideAssignment.North;
@@ -245,10 +254,10 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
                 // green tethers go to final side
                 return
                 [
-                    TransformRelNorth(9f, -11f),
-                    TransformRelNorth(9f, +11f),
-                    TransformRelNorth(13f, -11f),
-                    TransformRelNorth(13f, +11f)
+                    TransformRelNorth(9f, -8f),
+                    TransformRelNorth(9f, +8f),
+                    TransformRelNorth(13f, -8f),
+                    TransformRelNorth(13f, +8f)
                 ];
             }
             else
@@ -311,41 +320,53 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
             }
             else
             {
-                // beyond defense target wants to run outside stack (TODO: select direction that is convenient for monitor target)
+                // Jump victim leaves west; retain the extra safe-side offset for a monitor holder.
                 var stackPos = (Raid[slot] == _monitorTarget ? 5f : 2.5f) * _monitorSafeDir;
                 var horizOffset = TransformRelNorth(15f, default);
-                return
-                    [
-                        stackPos + horizOffset,
-                        stackPos - horizOffset
-                    ];
+                return [stackPos - horizOffset];
             }
         }
         var relNorthSafe = _swivelCannonSafeDir.Dot(_eyeDir) > 0f;
-        var safeDirZ = relNorthSafe ? -1 : 1;
+        // Rotate the WHOLE north-safe layout by 180 degrees for south-safe.
+        // This preserves clockwise travel: north starts east, south starts west.
+        var rotation = relNorthSafe ? 1f : -1f;
+        WDir finalOffset(float x, float z) => rotation * TransformRelNorth(x, z);
         if (p.IsLocal)
         {
-            var startingFromSafe = p.SideAssignment == SideAssignment.North == relNorthSafe;
-            if (p.PairAssignment == PairAssignment.Inner)
-                return [TransformRelNorth(-10f, (startingFromSafe ? 12f : 6f) * safeDirZ)];
-            else if (startingFromSafe)
-                return [TransformRelNorth(15f, 11f * safeDirZ)];
-            else
-                return [TransformRelNorth(-18f, 2f * safeDirZ)];
+            if (p.PairAssignment == PairAssignment.Outer)
+            {
+                if (p.TetherBroken)
+                    return [finalOffset(9f, -15f)];
+                // Never guide the pair together while either player's Ruin is still present.
+                return CanBreakOuterTether(slot) ? [finalOffset(8f, -8f)] : [];
+            }
+            var firstDistantJump = p.SideAssignment == (relNorthSafe ? SideAssignment.South : SideAssignment.North);
+            return [firstDistantJump ? finalOffset(-18f, -2f) : finalOffset(15f, -11f)];
         }
         else if (_distantWorld == Raid[slot])
         {
-            return [TransformRelNorth(default, 19f * safeDirZ)];
+            return [finalOffset(0f, -6f)];
         }
         else if (_nearWorld == Raid[slot])
         {
-            return [TransformRelNorth(default, 6f * safeDirZ)];
+            return [finalOffset(-12f, -14f)];
         }
         else
         {
-            return [TransformRelNorth(9f, 15f * safeDirZ)];
+            // Non-debuffed outer blue takes the first near jump, inner blue the second.
+            return [finalOffset(p.PairAssignment == PairAssignment.Outer ? -3f : 3f, -18f)];
         }
     }
+
+    private bool CanBreakOuterTether(int slot)
+    {
+        var p = Players[slot];
+        return p.PartnerSlot >= 0 && Raid[slot] is Actor actor && Raid[p.PartnerSlot] is Actor partner
+            && !HasRuin(actor) && !HasRuin(partner);
+    }
+
+    private static bool HasRuin(Actor actor) => actor.FindStatus(SID.TwiceComeRuin) != null
+        || actor.FindStatus(SID.ThriceComeRuin) != null || actor.FindStatus(SID.ThriceComeRuin2) != null;
 
     // x positive is east (final side), z positive is south
     private WDir TransformRelNorth(float x, float z) => x * _eyeDir.OrthoR() - z * _eyeDir;
