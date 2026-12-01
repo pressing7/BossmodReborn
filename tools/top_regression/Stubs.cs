@@ -10,13 +10,17 @@ namespace BossMod
         public string Name = "Test player";
     }
     public struct ActorStatus { public uint ID; }
+    public struct ActionID { public uint ID; }
+    public class ActorCastInfo { public ActionID Action; public float RemainingTime=10; }
     public class PartyState
     {
         public const int MaxPartySize = 8;
         public class Member { public ulong ContentId; }
         public Member[] Members = Enumerable.Range(0,8).Select(i => new Member { ContentId = (ulong)i }).ToArray();
         public int FindSlot(ulong id) => (int)id;
-        public Actor? this[int slot] => slot is >=0 and <8 ? new Actor((ulong)slot) : null;
+        public readonly Actor[] Actors = Enumerable.Range(0,8).Select(i=>new Actor((ulong)i)).ToArray();
+        public Actor? this[int slot] => slot is >=0 and <8 ? Actors[slot] : null;
+        public List<(int,Actor)> WithSlot(bool a,bool b,bool c) => Actors.Select((actor,slot)=>(slot,actor)).ToList();
     }
     public class PartyRolesConfig
     {
@@ -48,8 +52,12 @@ namespace BossMod
     public static class Extensions
     {
         public static ref T Ref<T>(this List<T> list,int index) => ref CollectionsMarshal.AsSpan(list)[index];
+        public static BitMask Mask(this List<(int slot,Actor actor)> party)
+        {
+            BitMask result=default;foreach(var p in party)result.Set(p.slot);return result;
+        }
     }
-    public static class Colors { public const uint Safe=1; }
+    public static class Colors { public const uint Safe=1,SafeFromAOE=2; }
     public struct AOEInstance { public Angle Rotation; }
     public class Arena
     {
@@ -62,8 +70,31 @@ namespace BossMod
         public Arena Arena = new();
         public PartyState Raid = new();
         public Actor PrimaryActor = new(99,new(100,100));
+        public DateTime CastFinishAt(ActorCastInfo spell) => new DateTime(2026,12,1).AddSeconds(spell.RemainingTime);
     }
-    public class TextHints { public void Add(string text,bool warning=true) {} }
+    public class TextHints
+    {
+        public List<(string Text,bool Warning)> Entries=[];
+        public void Add(string text,bool warning=true) => Entries.Add((text,warning));
+    }
+    public class MovementHints { public void Add(WPos from,WPos to,uint color) {} }
+    public class AIHints
+    {
+        public enum PredictedDamageType { Raidwide }
+        public record Damage(BitMask Targets,DateTime Time,PredictedDamageType Type);
+        public List<Damage> PredictedDamage=[];
+        public List<(Angle center,Angle halfWidth,DateTime activation)> ForbiddenDirections=[];
+    }
+    public class AOEShapeCone(float radius,Angle halfAngle)
+    {
+        public bool Check(WPos position,WPos origin,Angle rotation)
+        {
+            var delta=position-origin;
+            return delta.LengthSq()<=radius*radius && delta.Normalized().Dot(rotation.ToDirection())>=MathF.Cos(halfAngle.Rad)-0.00001f;
+        }
+        public void Draw(Arena arena,WPos position,Angle rotation,uint color) {}
+        public void Outline(Arena arena,WPos position,Angle rotation) {}
+    }
     public class BossComponent(BossModule module)
     {
         protected BossModule Module = module;
@@ -75,5 +106,9 @@ namespace BossMod
         public virtual void OnStatusGain(Actor actor,ref ActorStatus status) {}
         public virtual void OnEventIcon(Actor actor,uint iconID,ulong targetID) {}
         public virtual void DrawArenaForeground(int slot,Actor actor) {}
+        public virtual void DrawArenaBackground(int slot,Actor actor) {}
+        public virtual void OnCastStarted(Actor actor,ActorCastInfo spell) {}
+        public virtual void AddMovementHints(int slot,Actor actor,MovementHints hints) {}
+        public virtual void AddAIHints(int slot,Actor actor,PartyRolesConfig.Assignment role,AIHints hints) {}
     }
 }
