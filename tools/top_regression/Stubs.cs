@@ -59,6 +59,7 @@ namespace BossMod
     }
     public static class Utils
     {
+        public static void Swap<T>(ref T a,ref T b) => (a,b)=(b,a);
         public static T[] MakeArray<T>(int count, T initial) => Enumerable.Repeat(initial,count).ToArray();
     }
     public static class Extensions
@@ -68,6 +69,7 @@ namespace BossMod
             var p=party.MinBy(p=>(p.actor.Position-position).LengthSq());
             return (p.slot,p.actor);
         }
+        public static Span<T> AsSpan<T>(this List<T> list) => CollectionsMarshal.AsSpan(list);
         public static ref T Ref<T>(this List<T> list,int index) => ref CollectionsMarshal.AsSpan(list)[index];
         public static BitMask Mask(this List<(int slot,Actor actor)> party)
         {
@@ -80,16 +82,19 @@ namespace BossMod
     {
         public WPos Center = new(100,100);
         public List<WPos> Drawn = [];
-        public void AddLine(WPos a,WPos b) {}
+        public void AddLine(WPos a,WPos b,uint color=0) {}
         public void ZoneCircleOutline(WPos position,float radius,uint color) => Drawn.Add(position);
     }
     public class BossModule
     {
+        public List<BossComponent> Components = [];
+        public T? FindComponent<T>() where T:BossComponent => Components.OfType<T>().FirstOrDefault();
         public Arena Arena = new();
         public PartyState Raid = new();
         public Actor PrimaryActor = new(99,new(100,100));
         public DateTime CastFinishAt(ActorCastInfo spell) => new DateTime(2026,12,1).AddSeconds(spell.RemainingTime);
     }
+    public class GlobalHints { public void Add(string text) {} }
     public class TextHints
     {
         public List<(string Text,bool Warning)> Entries=[];
@@ -126,6 +131,7 @@ namespace BossMod
         public virtual void OnUntethered(Actor actor,in ActorTetherInfo tether) {}
         public virtual void OnEventCast(Actor actor,ActorCastEvent spell) {}
         public virtual void OnActorPlayActionTimelineEvent(Actor actor,ushort id) {}
+        public virtual void AddGlobalHints(Actor actor,GlobalHints hints) {}
         public virtual void AddHints(int slot,Actor actor,TextHints hints) {}
         public virtual PlayerPriority CalcPriority(int slot,Actor pc,int playerSlot,Actor player,ref uint customColor) => PlayerPriority.Normal;
         public virtual void OnStatusGain(Actor actor,ref ActorStatus status) {}
@@ -135,5 +141,21 @@ namespace BossMod
         public virtual void OnCastStarted(Actor actor,ActorCastInfo spell) {}
         public virtual void AddMovementHints(int slot,Actor actor,MovementHints hints) {}
         public virtual void AddAIHints(int slot,Actor actor,PartyRolesConfig.Assignment role,AIHints hints) {}
+    }
+}
+
+namespace BossMod.Components
+{
+    public class GenericTowers(BossModule module) : BossComponent(module)
+    {
+        public struct Tower(WPos position,float radius,int min,int max)
+        {
+            public WPos Position=position;
+            public float Radius=radius;
+            public int MinSoakers=min,MaxSoakers=max;
+            public BitMask ForbiddenSoakers;
+        }
+        public List<Tower> Towers=[];
+        public int NumCasts;
     }
 }

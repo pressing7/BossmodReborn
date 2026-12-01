@@ -1,6 +1,6 @@
 ﻿namespace BossMod.Endwalker.Ultimate.TOP;
 
-// note: this is all very tied to LPDU strat
+// Korean Sigma lineup, spreads and absolute-direction tower assignments.
 sealed class P5Sigma(BossModule module) : BossComponent(module)
 {
     public enum Glitch { Unknown, Mid, Remote }
@@ -85,13 +85,13 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         if (slot < 0)
             return;
 
-        // assuming standard 'blue-purple-orange-green' order
+        // West to east in the initial lineup: circle, triangle, square, cross.
         var order = iconID switch
         {
-            (uint)IconID.PartySynergyCross => 1,
-            (uint)IconID.PartySynergySquare => 2,
-            (uint)IconID.PartySynergyCircle => 3,
-            (uint)IconID.PartySynergyTriangle => 4,
+            (uint)IconID.PartySynergyCircle => 1,
+            (uint)IconID.PartySynergyTriangle => 2,
+            (uint)IconID.PartySynergySquare => 3,
+            (uint)IconID.PartySynergyCross => 4,
             _ => 0
         };
         if (order > 0)
@@ -147,8 +147,8 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
                 var s1 = mask.LowestSetBit();
                 var s2 = mask.HighestSetBit();
                 var dir = (Raid[s2]?.Position ?? default) - (Raid[s1]?.Position ?? default); // s1 to s2
-                if (_waveCannonNorthDir.OrthoL().Dot(dir) > 0)
-                    Utils.Swap(ref s1, ref s2); // s1 is now N/W, s2 is S/E
+                if (_waveCannonNorthDir.Dot(dir) > 0)
+                    Utils.Swap(ref s1, ref s2); // s1 was in the northern row (S4), s2 in the southern row (S7)
                 if (nextSingle == 0)
                 {
                     Players[s1].SpreadAngle = northAngle;
@@ -167,13 +167,13 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
                 var s2 = Players[s1].PartnerSlot;
                 if (nextDouble == 0)
                 {
-                    Players[s1].SpreadAngle = northAngle - 135f.Degrees();
-                    Players[s2].SpreadAngle = northAngle + 45f.Degrees();
+                    Players[s1].SpreadAngle = northAngle + 135f.Degrees(); // marked SW
+                    Players[s2].SpreadAngle = northAngle - 45f.Degrees(); // unmarked NE
                 }
                 else
                 {
-                    Players[s1].SpreadAngle = northAngle + 135f.Degrees();
-                    Players[s2].SpreadAngle = northAngle - 45f.Degrees();
+                    Players[s1].SpreadAngle = northAngle - 135f.Degrees(); // marked SE
+                    Players[s2].SpreadAngle = northAngle + 45f.Degrees(); // unmarked NW
                 }
                 ++nextDouble;
             }
@@ -193,9 +193,9 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         {
             var safespots = new List<WDir>(2);
             var dir = _waveCannonNorthDir.Normalized();
-            var offset = (20f - 2.5f * p.Order) * dir;
-            safespots.Add(offset + 2f * dir.OrthoL());
-            safespots.Add(offset + 2f * dir.OrthoR());
+            var offset = (7.5f - 3f * p.Order) * dir.OrthoL();
+            safespots.Add(offset - 4f * dir);
+            safespots.Add(offset - 7f * dir);
             return safespots;
         }
 
@@ -273,6 +273,8 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
         if (sigma == null)
             return;
 
+        // Tower layout determines this axis, independently of boss/spread orientation.
+        // The reference diagram's bottom points along this vector.
         WDir relNorth = default;
         foreach (var t in Towers)
             relNorth -= t.Position - Arena.Center;
@@ -283,31 +285,32 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
             var left = relNorth.OrthoL().Dot(offset) > 0;
             if (Towers.Count == 5)
             {
-                // 1's are rel W (A) and E (D), 2's are N (12), SW (B3), SE (C4)
+                // Diagram: NW=A1, NE=B2, W=D, E=C, S=34.
                 if (tower.MinSoakers == 1)
-                    AssignPlayers(sigma, ref tower, (left ? 180f : -90f).Degrees()); // A/D
+                    AssignPlayers(sigma, ref tower, (left ? 0f : -90f).Degrees()); // C/D
                 else if (relNorth.Dot(offset) > 0)
-                    AssignPlayers(sigma, ref tower, 135f.Degrees(), 45f.Degrees()); // 1/2
+                    AssignPlayers(sigma, ref tower, -45f.Degrees(), -135f.Degrees()); // 3/4
                 else if (left)
-                    AssignPlayers(sigma, ref tower, 90f.Degrees(), -45f.Degrees()); // B/3
+                    AssignPlayers(sigma, ref tower, 90f.Degrees(), 45f.Degrees()); // B/2
                 else
-                    AssignPlayers(sigma, ref tower, default, -135f.Degrees()); // C/4
+                    AssignPlayers(sigma, ref tower, 180f.Degrees(), 135f.Degrees()); // A/1
             }
             else
             {
-                // 1's are NW (1), NE (2), SW (B), SE (C), 2's are W (A3) and E (D4)
+                // Diagram: NW=A, NE=B, W=D1, E=C2, SW=3, SE=4.
                 if (tower.MinSoakers == 2)
-                    AssignPlayers(sigma, ref tower, (left ? 180f : -90f).Degrees(), (left ? -45f : -135f).Degrees()); // A3/D4
+                    AssignPlayers(sigma, ref tower, (left ? 0f : -90f).Degrees(), (left ? 45f : 135f).Degrees()); // C2/D1
                 else if (relNorth.Dot(offset) > 0)
-                    AssignPlayers(sigma, ref tower, (left ? 135f : 45f).Degrees()); // 1/2
+                    AssignPlayers(sigma, ref tower, (left ? -135f : -45f).Degrees()); // 4/3
                 else
-                    AssignPlayers(sigma, ref tower, (left ? 90f : default).Degrees()); // B/C
+                    AssignPlayers(sigma, ref tower, (left ? 90f : 180f).Degrees()); // B/A
             }
         }
     }
 
     private static void AssignPlayers(P5Sigma sigma, ref Tower tower, params Angle[] angles)
     {
+        // Compare absolute spread directions: N=A, then clockwise 1/B/2/C/3/D/4.
         var len = sigma.Players.Length;
         var len2 = angles.Length;
         for (var i = 0; i < len; ++i)
@@ -421,24 +424,24 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
         var rot = _lasers.Rotation;
         if (actor == NearWorld)
         {
-            return [center + 10f * (startdir + 10f * rot).ToDirection()];
+            return [center + 19f * (startdir + 10f * rot).ToDirection()];
         }
         else if (actor == DistantWorld)
         {
-            return [center + 10f * startdir.ToDirection()];
+            return [center - 10f * startdir.ToDirection()];
         }
         else
         {
             var safespots = new List<WPos>
             {
-                // TODO: figure out a way to assign safespots - for now, assume no-dynamis always go south (and so can be second far baiters or any near baiters), dynamis can go anywhere
-                center + 19f * startdir.ToDirection(), // '4' - second far bait spot
-                center + 19f * (startdir + 9f * rot).ToDirection(), // '2' - first near bait spot
-                center + 19f * (startdir + 11f * rot).ToDirection() // '3' - second near bait spot
+                // Candidate locations from the Korean layout; individual bait assignments are not fixed here.
+                center + 19f * startdir.ToDirection(), // first far bait spot
+                center + 19f * (startdir + 6f * rot).ToDirection(), // '2' - first near bait spot
+                center + 19f * (startdir + 4f * rot).ToDirection() // '3' - second near bait spot
             };
             if (_dynamisStacks[slot])
             {
-                safespots.Add(center - 19f * startdir.ToDirection()); // '1' - first far bait spot
+                safespots.Add(center - 19f * startdir.ToDirection()); // second far bait spot
                 safespots.Add(center - 19f * (startdir + 5f * rot).ToDirection()); // first (far) laser bait spot
                 safespots.Add(center - 19f * (startdir - 5f * rot).ToDirection()); // second (stay) laser bait spot
             }
