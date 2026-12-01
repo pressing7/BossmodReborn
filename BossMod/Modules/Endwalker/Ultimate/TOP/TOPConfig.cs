@@ -40,9 +40,9 @@ public sealed class TOPConfig() : ConfigNode()
 
     [PropertyDisplay("P3 Intermission: spread/stack spot assignments, from West to East")]
     [GroupDetails(["1", "2", "3", "4", "5", "6", "7", "8"])]
-    [GroupPreset("LPDU (RMTH HTMR)", [2, 5, 3, 4, 1, 6, 0, 7])]
+    [GroupPreset("H1>MT>OT>M1>M2>R1>R2>H2", [1, 2, 0, 7, 3, 4, 5, 6])]
     [GroupPreset("NA (HRMT conga)", [3, 4, 0, 7, 2, 5, 1, 6])]
-    public GroupAssignmentUnique P3IntermissionAssignments = new() { Assignments = [2, 5, 3, 4, 1, 6, 0, 7] };
+    public GroupAssignmentUnique P3IntermissionAssignments = new() { Assignments = [1, 2, 0, 7, 3, 4, 5, 6] };
 
     [PropertyDisplay("P3 Intermission: spread/stack position")]
     [PropertyCombo("Stacks S, spreads N", "Stacks N, spreads S")]
@@ -50,13 +50,9 @@ public sealed class TOPConfig() : ConfigNode()
 
     [PropertyDisplay("P3 Monitors: priority, from North to South")]
     [GroupDetails(["1", "2", "3", "4", "5", "6", "7", "8"])]
-    [GroupPreset("LPDU (HTMR)", [2, 3, 0, 1, 4, 5, 6, 7])]
+    [GroupPreset("H1>MT>OT>M1>M2>R1>R2>H2", [1, 2, 0, 7, 3, 4, 5, 6])]
     [GroupPreset("NA (HRMT conga)", [3, 4, 0, 7, 2, 5, 1, 6])]
-    public GroupAssignmentUnique P3MonitorsAssignments = new() { Assignments = [2, 3, 0, 1, 4, 5, 6, 7] };
-
-    [PropertyDisplay("P3 Monitors: position for safe side monitor")]
-    [PropertyCombo("North (LPDU)", "South (Aether)")]
-    public bool P3LastMonitorSouth = false;
+    public GroupAssignmentUnique P3MonitorsAssignments = new() { Assignments = [1, 2, 0, 7, 3, 4, 5, 6] };
 
     [PropertyDisplay("P3 Monitors: automatically face correct direction before mechanic resolves", tooltip: "This feature requires Settings -> Action Tweaks -> Smart Character Orientation to be enabled.")]
     public bool P3MonitorForbiddenDirections = true;

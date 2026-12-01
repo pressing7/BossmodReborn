@@ -21,8 +21,8 @@ static class Program
         Check(config.P1ProgramLoopGlobalPriority && config.P1PantokratorGlobalPriority,"Existing global priority settings default to true");
         Check(config.P2PartySynergyGlobalPriority,"P2 uses global priority by default");
         Check(config.P2PartySynergyG2ReverseAll && !config.P2PartySynergyStackSwapSouth,"P2 reverses G2 and swaps northern stack by default");
-        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy();
-        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities, P1 positions, P2 symbols/eye positions/northern stack swaps.");
+        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors();
+        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing.");
     }
 
     private static void Groups()
@@ -177,4 +177,90 @@ static class Program
         }
     }
 
+    private static T Private<T>(object instance,string name,params object[] args)
+    {
+        var method=instance.GetType().GetMethod(name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic,
+            null,args.Select(a=>a.GetType()).ToArray(),null)!;
+        return (T)method.Invoke(instance,args)!;
+    }
+
+    private static void Monitors()
+    {
+        var config=Service.Config.Get<TOPConfig>();
+        var slots=Service.Config.Get<PartyRolesConfig>().Slots;
+        int[] priority=[2,0,1,4,5,6,7,3];
+        foreach(var assignment in new[]{config.P3IntermissionAssignments,config.P3MonitorsAssignments})
+            Check(assignment.Resolve(new PartyState()).OrderBy(a=>a.group).Select(a=>a.slot).SequenceEqual(priority.Select(role=>slots[role])),"P3 priority uses ascending ranks, unlike P1/P2 global grouping");
+
+        WDir[] monitorPositions=[new(7,-12),new(12,-4.5f),new(12,4.5f)];
+        WDir[] plainPositions=[new(1,-18),new(-1,0),new(-13,0),new(1,8.5f),new(1,18)];
+        var shape=new AOEShapeCone(40,90f.Degrees());
+        // Every set of three roles, all left/right debuffs, both cleave sides and two boss facings.
+        for(int a=0;a<6;++a)for(int b=a+1;b<7;++b)for(int c=b+1;c<8;++c)
+        for(int mask=0;mask<8;++mask)for(int east=0;east<2;++east)for(int facing=0;facing<2;++facing)
+        {
+            var module=new BossModule();
+            module.PrimaryActor.Rotation=(facing==0?180f:0f).Degrees();
+            var comp=new P3OversampledWaveCannon(module);
+            bool leftCast=(east==0)==(facing==0);
+            var cast=new ActorCastInfo { Action=new ActionID { ID=(uint)(leftCast?AID.OversampledWaveCannonL:AID.OversampledWaveCannonR) } };
+            if(facing==0)comp.OnCastStarted(module.PrimaryActor,cast);
+            int[] monitorSlots=[slots[priority[a]],slots[priority[b]],slots[priority[c]]];
+            var plainSlots=priority.Select(r=>slots[r]).Except(monitorSlots).ToArray();
+            for(int index=2;index>=0;--index)
+            {
+                var status=new ActorStatus { ID=(uint)((mask&(1<<index))==0?SID.OversampledWaveCannonLoadingL:SID.OversampledWaveCannonLoadingR) };
+                comp.OnStatusGain(module.Raid[monitorSlots[index]]!,ref status);
+                if(index>0)
+                    Check(Private<List<(WPos pos,bool assigned)>>(comp,"SafeSpots",monitorSlots[index]).Count==0,"No monitor positions until all debuffs arrive");
+            }
+            if(facing==1)comp.OnCastStarted(module.PrimaryActor,cast);
+            for(int slot=0;slot<8;++slot)
+            {
+                int mi=Array.IndexOf(monitorSlots,slot),ni=Array.IndexOf(plainSlots,slot);
+                var offset=mi>=0?monitorPositions[mi]:plainPositions[ni];
+                if(east==1)offset=new(-offset.X,offset.Z);
+                var spots=Private<List<(WPos pos,bool assigned)>>(comp,"SafeSpots",slot);
+                Check(spots.Count(s=>s.assigned)==1,"Exactly one assigned position");
+                Near(spots.Single(s=>s.assigned).pos,Center+offset,"P3 specified position/mirror");
+                module.Raid[slot]!.Position=Center+offset;
+                if(mi>=0)
+                {
+                    var emission=(mi==0?(east==0?90f:-90f):mi==1?180f:0f).Degrees();
+                    var side=((mask&(1<<mi))==0?90f:-90f).Degrees();
+                    module.Raid[slot]!.Rotation=emission-side;
+                    var hints=new AIHints();comp.AddAIHints(slot,module.Raid[slot]!,default,hints);
+                    Check(hints.ForbiddenDirections.Count==1,"Monitor has fixed facing guidance");
+                    var forbidden=hints.ForbiddenDirections[0];
+                    Near(new WPos(0,0)+(forbidden.center+180f.Degrees()).ToDirection(),new WPos(0,0)+(emission-side).ToDirection(),"Facing compensates the left/right debuff");
+                    Check(MathF.Abs(forbidden.halfWidth.Deg-177)<0.001,"Facing has three-degree tolerance");
+                }
+                else
+                {
+                    var hints=new AIHints();comp.AddAIHints(slot,module.Raid[slot]!,default,hints);
+                    Check(hints.ForbiddenDirections.Count==0,"No facing restriction on non-monitors");
+                }
+            }
+            for(int slot=0;slot<8;++slot)
+            {
+                var actor=module.Raid[slot]!;
+                var aoes=Private<(WPos origin,Angle rot,bool safe,bool source)[]>(comp,"AOEs",slot);
+                var hits=aoes.Where(aoe=>!aoe.source&&shape.Check(actor.Position,aoe.origin,aoe.rot)).ToArray();
+                Check(hits.Length==1&&hits[0].safe,"Each player gets exactly their assigned monitor");
+                int mi=Array.IndexOf(monitorSlots,slot),ni=Array.IndexOf(plainSlots,slot);
+                int sourceSlot=mi==0||ni==0?monitorSlots[1]:mi>0?monitorSlots[0]:ni is 1 or 2?-1:monitorSlots[2];
+                Near(hits[0].origin,sourceSlot<0?module.PrimaryActor.Position:module.Raid[sourceSlot]!.Position,"Correct attack source per player");
+                var hints=new TextHints();comp.AddHints(slot,actor,hints);
+                Check(!hints.Entries.Any(h=>h.Warning),"Correct layout produces no hit-count warning");
+                Check(hints.Entries.Any(h=>h.Text.StartsWith("Monitor:"))==(mi>=0),"Emission and facing are visible to monitor holders");
+                for(int other=slot+1;other<8;++other)
+                    Check((actor.Position-module.Raid[other]!.Position).Length()>7,"Specified positions keep radius-seven spreads separate");
+            }
+        }
+        config.P3MonitorForbiddenDirections=false;
+        var empty=new P3OversampledWaveCannon(new BossModule());
+        var disabled=new AIHints();empty.AddAIHints(0,new Actor(),default,disabled);
+        Check(disabled.ForbiddenDirections.Count==0,"Disabled orientation does not add a restriction");
+        config.P3MonitorForbiddenDirections=true;
+    }
 }
