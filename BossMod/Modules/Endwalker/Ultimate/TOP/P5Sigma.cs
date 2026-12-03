@@ -240,6 +240,46 @@ sealed class P5SigmaWaveCannon(BossModule module) : Components.GenericBaitAway(m
 sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
 {
     private int _soakerSum;
+    private bool _assignmentsReady;
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        if (pcSlot < 0 || pcSlot >= PartyState.MaxPartySize)
+            return;
+
+        base.DrawArenaForeground(pcSlot, pc);
+        if (AssignedSpot(pcSlot) is WPos spot)
+            Arena.ZoneCircleOutline(spot, 0.5f, Colors.Safe);
+    }
+
+    private WPos? AssignedSpot(int slot)
+    {
+        var sigma = Module.FindComponent<P5Sigma>();
+        if (!_assignmentsReady || sigma == null || sigma.ActiveGlitch == P5Sigma.Glitch.Unknown)
+            return null;
+
+        foreach (var tower in Towers)
+        {
+            if (tower.ForbiddenSoakers[slot])
+                continue;
+            if (sigma.ActiveGlitch == P5Sigma.Glitch.Mid)
+                return tower.Position;
+
+            var partnerSlot = sigma.Players[slot].PartnerSlot;
+            if (partnerSlot < 0 || partnerSlot >= PartyState.MaxPartySize || partnerSlot == slot)
+                return null;
+            foreach (var partnerTower in Towers)
+            {
+                if (partnerTower.ForbiddenSoakers[partnerSlot])
+                    continue;
+                // Use assigned tower centers, so the guide does not chase moving players.
+                var away = tower.Position - partnerTower.Position;
+                return away.LengthSq() > 0.0001f ? tower.Position + 2f * away.Normalized() : null;
+            }
+            return null;
+        }
+        return null;
+    }
 
     public override void OnActorCreated(Actor actor)
     {
@@ -264,6 +304,7 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
         {
             ++NumCasts;
             Towers.Clear();
+            _assignmentsReady = false;
         }
     }
 
@@ -306,6 +347,7 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
                     AssignPlayers(sigma, ref tower, (left ? 90f : 180f).Degrees()); // B/A
             }
         }
+        _assignmentsReady = true;
     }
 
     private static void AssignPlayers(P5Sigma sigma, ref Tower tower, params Angle[] angles)
