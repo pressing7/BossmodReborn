@@ -145,12 +145,18 @@ static partial class Program
         var diagramNorth=At(Center,diagramRotation,1)-Center;
         WPos Position(int i)=>Center+pattern[i].x*diagramNorth.OrthoR()+pattern[i].north*diagramNorth;
         var towers=new P5SigmaTowers(module);
+        WPos[] Spots(int slot)
+        {
+            module.Arena.Drawn.Clear();towers.DrawArenaForeground(slot,module.Raid.Actors[0]);
+            return module.Arena.Drawn.ToArray();
+        }
         // Reverse/rotate spawn order, ensuring that no ordering in the actor list is required.
         int offset=(int)(diagramRotation/22.5f)%pattern.Length;
         for(int n=0;n<pattern.Length;++n)
         {
             int i=(offset+pattern.Length-1-n)%pattern.Length;
             towers.OnActorCreated(new Actor((ulong)(200+i),Position(i)){OID=(uint)(pattern[i].count==1?OID.Tower2:OID.Tower3)});
+            if(n+1<pattern.Length)Check(Spots(0).Length==0,"No personal dot before all towers are assigned");
         }
         Check(towers.Towers.Count==pattern.Length,"All Sigma towers collected");
         int[] assignments=new int[8];
@@ -169,7 +175,35 @@ static partial class Program
             Check(actualCount==pattern[i].count,"Every tower has exactly its required one or two players");
         }
         Check(assignments.All(n=>n==1),"Every player has exactly one assigned tower");
+        for(int slot=0;slot<8;++slot)
+        {
+            var own=towers.Towers.Single(t=>!t.ForbiddenSoakers[slot]);
+            int partner=sigma.Players[slot].PartnerSlot;
+            var other=towers.Towers.Single(t=>!t.ForbiddenSoakers[partner]);
+            var spot=Spots(slot).Single();
+            if(remote)
+            {
+                var delta=spot-own.Position;
+                Check(MathF.Abs(delta.Length()-2f)<0.001f,"Remote personal spot is two units from tower center");
+                var baseline=own.Position-other.Position;
+                Check(delta.Dot(baseline)>0&&MathF.Abs(delta.X*baseline.Z-delta.Z*baseline.X)<0.001f,"Remote dot points directly away from partner tower");
+                var otherSpot=Spots(partner).Single();
+                Check(MathF.Abs((spot-otherSpot).Length()-baseline.Length()-4f)<0.001f,"Both remote offsets increase partner separation by four units");
+                foreach(int roommate in Enumerable.Range(0,8).Where(s=>s!=slot&&!own.ForbiddenSoakers[s]))
+                    Check((spot-Spots(roommate).Single()).Length()>0.1f,"Two-person tower has distinct remote personal dots");
+                sigma.Players[slot].PartnerSlot=-1;
+                Check(Spots(slot).Length==0,"Missing partner suppresses remote dot");
+                sigma.Players[slot].PartnerSlot=partner;
+            }
+            else Near(spot,own.Position,"Mid glitch dot stays at tower center");
+            Check((spot-own.Position).Length()+0.5f<own.Radius,"Entire personal circle fits inside assigned tower");
+        }
+        Check(Spots(-1).Length==0&&Spots(8).Length==0,"Invalid player slots do not draw personal dots");
+        var glitch=sigma.ActiveGlitch;sigma.ActiveGlitch=P5Sigma.Glitch.Unknown;
+        Check(Spots(0).Length==0,"Unknown glitch suppresses personal dot");
+        sigma.ActiveGlitch=glitch;
         towers.OnEventCast(module.PrimaryActor,new ActorCastEvent{Action=new(){ID=(uint)AID.StorageViolation1}});
         Check(towers.Towers.Count==0&&towers.NumCasts==1,"Tower resolution removes completed guides");
+        Check(Spots(0).Length==0,"Personal dot disappears on tower resolution");
     }
 }
