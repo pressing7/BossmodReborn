@@ -443,9 +443,9 @@ sealed class TOPStates : StateMachineBuilder
     private void P5RunMiOmega(uint id, float delay)
     {
         ActorCast(id, _module.BossP5, AID.RunMiOmegaVersion, delay, 5f, true, "Trio 3 raidwide")
+            .ActivateOnEnter<P5OmegaNearDistantWorld>() // observe player signs from the start of Omega
             .SetHint(StateMachine.StateHint.Raidwide);
-        ComponentCondition<P5OmegaNearDistantWorld>(id + 0x10u, 3.1f, static comp => comp.HaveDebuffs)
-            .ActivateOnEnter<P5OmegaNearDistantWorld>();
+        ComponentCondition<P5OmegaNearDistantWorld>(id + 0x10u, 3.1f, static comp => comp.HaveDebuffs);
         ComponentCondition<P5OmegaDoubleAOEs>(id + 0x20u, 2.1f, static comp => comp.AOEs.Count > 0)
             .ActivateOnEnter<P5OmegaDoubleAOEs>()
             .ActivateOnEnter<P5OmegaDiffuseWaveCannon>();

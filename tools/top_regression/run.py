@@ -107,26 +107,14 @@ def prepare(dest):
         private BitMask _completedJumps;
         private DateTime _firstActivation;
     """
-    for name in ['OnStatusGain', 'OnEventCast']:
+    for name in ['OnStatusGain', 'OnEventCast', 'Reset']:
         source += extract.method(shared, name) + '\n'
     source += '}\n'
     for name in ['P5Sigma', 'P5SigmaTowers', 'P5SigmaRearLasers', 'P5SigmaDoubleAOEs', 'P5SigmaNearDistantWorld']:
         source += extract.klass(read(TOP / 'P5Sigma.cs'), name) + '\n'
-    # Production Omega monitor-position and lifecycle methods; the host supplies
-    # the selected near/far actors without duplicating shared debuff tracking.
-    omega = extract.klass(read(TOP / 'P5Omega.cs'), 'P5OmegaOversampledWaveCannon')
-    source += """sealed class P5OmegaNearDistantWorld(BossModule module) : BossComponent(module) {
-        public Actor? NearWorld, DistantWorld;
-    }
-    sealed class P5OmegaOversampledWaveCannon(BossModule module) : BossComponent(module) {
-        private readonly P5OmegaNearDistantWorld? _ndw = module.FindComponent<P5OmegaNearDistantWorld>();
-        private Actor? _boss;
-        private Angle _bossAngle;
-        private readonly List<WPos> Spreads = [];
-    """
-    for name in ['DrawArenaForeground', 'OnCastStarted', 'OnEventCast', 'SafeSpots']:
-        source += extract.method(omega, name) + '\n'
-    source += '}\n'
+    # Compile the complete Omega assignment components and their real status/sign lifecycle.
+    for name in ['P5OmegaNearDistantWorld', 'P5OmegaOversampledWaveCannon', 'P5OmegaBlaster']:
+        source += extract.klass(read(TOP / 'P5Omega.cs'), name) + '\n'
     (dest / 'Production.cs').write_text(source, encoding='utf-8')
     for name in ['Program.cs', 'Delta.cs', 'Sigma.cs', 'Omega.cs', 'Stubs.cs']:
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')

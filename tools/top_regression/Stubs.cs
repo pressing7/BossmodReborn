@@ -19,7 +19,7 @@ namespace BossMod
         public string Name = "Test player";
     }
     public struct ModelStateInfo { public byte ModelState; }
-    public struct ActorStatus { public uint ID; public DateTime ExpireAt; }
+    public struct ActorStatus { public uint ID; public ushort Extra; public DateTime ExpireAt; }
     public struct ActionID { public uint ID; }
     public class ActorCastInfo { public ActionID Action; public float RemainingTime=10; public Angle Rotation; }
     public class ActorCastEvent { public ActionID Action; public ulong MainTargetID; }
@@ -58,6 +58,7 @@ namespace BossMod
         public int FindSlot(ulong id) => Array.FindIndex(Actors, actor => actor.InstanceID == id);
         public readonly Actor[] Actors = Enumerable.Range(0,8).Select(i=>new Actor((ulong)i)).ToArray();
         public Actor? this[int slot] => slot is >=0 and <8 ? Actors[slot] : null;
+        public Actor[] WithoutSlot(bool a,bool b,bool c) => Actors;
         public List<(int,Actor)> WithSlot(bool a,bool b,bool c) => Actors.Select((actor,slot)=>(slot,actor)).ToList();
     }
     public class PartyRolesConfig
@@ -90,6 +91,7 @@ namespace BossMod
     }
     public static class Extensions
     {
+        public static IEnumerable<Actor> InShape(this Actor[] actors,AOEShape shape,WPos origin,Angle rotation) => actors.Where(a=>shape.Check(a.Position,origin,rotation));
         public static (int,Actor?) Closest(this List<(int slot,Actor actor)> party,WPos position)
         {
             var p=party.MinBy(p=>(p.actor.Position-position).LengthSq());
@@ -106,6 +108,7 @@ namespace BossMod
     public abstract class AOEShape
     {
         public abstract bool Check(WPos position,WPos origin,Angle rotation);
+        public void Draw(Arena arena,WPos origin,Angle rotation) {}
     }
     public class AOEShapeRect(float front,float halfWidth,float back=0) : AOEShape
     {
@@ -195,6 +198,20 @@ namespace BossMod
 
 namespace BossMod.Components
 {
+    public class UniformStackSpread(BossModule module,float stackRadius,float spreadRadius) : BossComponent(module)
+    {
+        public List<Actor> Spreads=[];
+        public void AddSpreads(IEnumerable<Actor> targets) => Spreads.AddRange(targets);
+    }
+    public class BaitAwayTethers(BossModule module,float radius,uint tetherID,uint aid) : BossComponent(module)
+    {
+        public record Bait(Actor Source,Actor Target);
+        public List<Bait> CurrentBaits=[];
+        public BitMask ForbiddenPlayers;
+        public int NumCasts;
+        public bool IsBaitTarget(Actor actor) => CurrentBaits.Any(b=>b.Target==actor);
+    }
+
     public class GenericAOEs(BossModule module) : BossComponent(module)
     {
         public int NumCasts;
