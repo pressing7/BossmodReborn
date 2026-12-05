@@ -454,6 +454,8 @@ sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(modul
     public bool Show;
     public List<AOEInstance> AOEs = [];
     private readonly AOEShape[] shapes = [new AOEShapeRect(40f, 40f, -4f), new AOEShapeCross(100f, 5f)];
+    private bool _blades;
+    private static readonly WDir[] _clearance = Enumerable.Range(0, 8).Select(i => 0.65f * (45f * i).Degrees().ToDirection()).ToArray();
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => Show ? CollectionsMarshal.AsSpan(AOEs) : [];
 
@@ -466,7 +468,81 @@ sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(modul
             sign is Sign.Bind1 or Sign.Bind2 or Sign.Bind3 && actor.FindStatus(SID.QuickeningDynamis) != null ? "속박: 오메가 F 쪽" :
             sign is Sign.Attack1 or Sign.Attack2 or Sign.Attack3 ? "숫자: 오메가 F 반대쪽" : null;
         if (side != null)
-            hints.Add($"{side}; 중앙 빔 회전 반대편에서 대기 → 지팡이/칼날 회피 후 개인 자리", false);
+        {
+            var movement = AOEs.Count == 0 ? "중앙 빔 회전 반대편에서 대기" :
+                !_blades ? "지팡이: 맵 끝 대기점 유지" :
+                CanEnterBladeLane() ? "칼날: 레이저가 지나간 앞/뒤 안전 통로로 이동" : "칼날: 레이저 옆 대기, 지나간 뒤 안전 통로로 이동";
+            hints.Add($"{side}; {movement}", false);
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        foreach (var position in SafeSpots(pcSlot, pc))
+            Arena.ZoneCircleOutline(position, 0.5f, Colors.Safe);
+    }
+
+    // Outer waiting points hug the trailing edge of the initial 12-wide beam.
+    // Entering the blade lane reduces the lateral offset, without cutting through center.
+    private WDir SetupOffset(bool inside)
+    {
+        var south = _lasers!.StartingDir.ToDirection();
+        var trailing = _lasers.Rotation.Rad < 0f ? south.OrthoL() : south.OrthoR();
+        return MathF.Sqrt(19f * 19f - 6.75f * 6.75f) * south + (inside ? 2.5f : 6.75f) * trailing;
+    }
+
+    private bool BeamClear(WDir offset)
+    {
+        // NumCasts advances on actual pulses. Check the NEXT pulse, not a timer
+        // or the initial beam position that has already moved out of the way.
+        var next = (_lasers!.StartingDir + _lasers.Rotation * _lasers.NumCasts).ToDirection();
+        return MathF.Abs(offset.Dot(next.OrthoL())) > 6.75f - 0.001f;
+    }
+
+    private bool CanEnterBladeLane() => _lasers != null && _lasers.Rotation != default &&
+        _lasers.NumCasts > 0 && BeamClear(SetupOffset(true));
+
+    private bool ClearOfOmega(WPos position)
+    {
+        foreach (var aoe in AOEs)
+        {
+            if (aoe.Check(position))
+                return false;
+            // Keep the entire 0.5-radius guide clear, including quantization tolerance.
+            foreach (var offset in _clearance)
+                if (aoe.Check(position + offset))
+                    return false;
+        }
+        return true;
+    }
+
+    private List<WPos> SafeSpots(int slot, Actor actor)
+    {
+        if (slot < 0 || slot >= PartyState.MaxPartySize || NumCasts != 0 ||
+            _lasers == null || _lasers.Rotation == default || AOEs.Count == 0)
+            return [];
+        var sign = _lasers.PlayerSign(actor);
+        var sides = actor.FindStatus(SID.HelloDistantWorld) != null ? 3 :
+            actor.FindStatus(SID.HelloNearWorld) != null ? 2 :
+            sign is Sign.Bind1 or Sign.Bind2 or Sign.Bind3 && actor.FindStatus(SID.QuickeningDynamis) != null ? 1 :
+            sign is Sign.Attack1 or Sign.Attack2 or Sign.Attack3 ? 2 : 0;
+        var inside = _blades && CanEnterBladeLane();
+        var offset = SetupOffset(inside);
+        if (!BeamClear(offset))
+            return [];
+        var result = new List<WPos>(2);
+        for (var side = 1; side <= 2; ++side)
+        {
+            if ((sides & side) == 0)
+                continue;
+            var position = Arena.Center + (side == 1 ? -offset : offset);
+            // Blade waiting points are deliberately temporary: enter the lane
+            // as soon as the rotating laser clears it, before the cleaves resolve.
+            if ((_blades && !inside) || ClearOfOmega(position))
+                result.Add(position);
+        }
+        return result;
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -482,7 +558,8 @@ sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(modul
         var pos = actor.Position.Quantized();
         var rot = actor.Rotation;
         var act = WorldState.FutureTime(15.1d);
-        if (actor.ModelState.ModelState == 4)
+        _blades = actor.ModelState.ModelState == 4;
+        if (_blades)
         {
             AOEs.Add(new(shapes[0], pos, rot + 90f.Degrees(), act));
             AOEs.Add(new(shapes[0], pos, rot - 90f.Degrees(), act));
@@ -511,11 +588,11 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
             return;
         var text = AssignedSign(slot, actor) switch
         {
-            Sign.Attack1 => "숫자 1: 첫 번째 원거리 전이",
+            Sign.Attack1 => "숫자 1: 원거리 전이, 오메가 F 반대쪽",
             Sign.Attack2 => "숫자 2: 첫 번째 근거리 전이",
             Sign.Attack3 => "숫자 3: 두 번째 근거리 전이",
             Sign.Bind1 => "속박 1: 오메가 F 기준 왼쪽 레이저 유도",
-            Sign.Bind2 => "속박 2: 두 번째 원거리 전이",
+            Sign.Bind2 => "속박 2: 원거리 전이, 오메가 F 쪽",
             Sign.Bind3 => "속박 3: 오메가 F 기준 오른쪽 레이저 유도",
             _ => null
         };
@@ -587,7 +664,8 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
         }
         else if (actor == _initialDistantWorld)
         {
-            return [center - 10f * startdir.ToDirection()];
+            var offset = 10f * startdir.ToDirection();
+            return [center - offset, center + offset];
         }
         else
         {

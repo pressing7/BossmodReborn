@@ -13,6 +13,7 @@ static partial class Program
     {
         SigmaFinal();
         SigmaPlayerSigns();
+        SigmaSetupSpots();
         // Pair members deliberately do not follow party-list order.
         int[] slots=[5,1,7,3,0,6,2,4];
         IconID[] icons=[IconID.PartySynergyCircle,IconID.PartySynergyTriangle,IconID.PartySynergySquare,IconID.PartySynergyCross];
@@ -111,7 +112,10 @@ static partial class Program
                 return module.Arena.Drawn.ToArray();
             }
             Near(Spots(0).Single(),At(Center,start+90*sign,19),"Legacy Sigma near initial radius19 at quarter turn");
-            Near(Spots(1).Single(),At(Center,start+180,10),"Legacy Sigma far initial radius10 opposite laser start");
+            var far=Spots(1);
+            Check(far.Length==2,"Far holder has two symmetric starting choices");
+            Near(far[0],At(Center,start+180,10),"Original far initial radius10 opposite laser start");
+            Near(far[1],At(Center,start,10),"Added far initial radius10 on the opposite side");
             WPos[] common=[At(Center,start,19),At(Center,start+54*sign,19),At(Center,start+36*sign,19)];
             WPos[] extra=[At(Center,start+180,19),At(Center,start+180+45*sign,19),At(Center,start+180-45*sign,19)];
             for(int slot=2;slot<8;++slot)
@@ -165,7 +169,9 @@ static partial class Program
                 return module.Arena.Drawn.ToArray();
             }
             Near(Spots(0).Single(),At(Center,north-90*rotation,19),"Near holder starts opposite beam rotation, relative to Omega F");
-            Near(Spots(1).Single(),At(Center,north,10),"Distant holder starts toward Omega F at radius10");
+            Check(Spots(1).Length==2,"Distant holder gets both radius10 choices");
+            Near(Spots(1)[0],At(Center,north,10),"Distant holder may start toward Omega F");
+            Near(Spots(1)[1],At(Center,north+180,10),"Distant holder may start opposite Omega F");
             Check(Spots(2).Length==3,"Unchanged previous-mechanic attack mark does not assign Sigma");
             Mark(Sign.Attack1,-1);lasers.Update();Mark(Sign.Attack1,2);
             Near(Spots(2).Single(),At(Center,north+180,19),"Reapplied attack1 selects first far jump");
@@ -252,6 +258,99 @@ static partial class Program
         var emptyGuide=new P5SigmaNearDistantWorld(emptyModule);
         emptyGuide.DrawArenaForeground(2,emptyModule.Raid.Actors[2]);
         Check(emptyModule.Arena.Drawn.Count==0,"Earlier tracking activation cannot show points before laser orientation arrives");
+    }
+
+    private static void SigmaSetupSpots()
+    {
+        for(int heading=0;heading<16;++heading)foreach(bool clockwise in new[]{false,true})
+        foreach(bool blades in new[]{false,true})foreach(float bossRadius in new[]{0f,10f,12f})
+        {
+            float north=heading*22.5f,turn=clockwise?1:-1;
+            var module=new BossModule();
+            for(int slot=0;slot<8;++slot)module.Raid.Actors[slot].InstanceID=(ulong)(8000+slot*23);
+            var lasers=new P5SigmaRearLasers(module);module.Components.Add(lasers);
+            var setup=new P5SigmaDoubleAOEs(module);
+            module.Raid.Actors[0].Statuses.Add(new(){ID=(uint)SID.HelloNearWorld});
+            module.Raid.Actors[1].Statuses.Add(new(){ID=(uint)SID.HelloDistantWorld});
+            Sign[] signs=[Sign.Attack1,Sign.Attack2,Sign.Attack3,Sign.Bind1,Sign.Bind2,Sign.Bind3];
+            for(int i=0;i<signs.Length;++i)
+            {
+                module.WorldState.Execute(new WaymarkState.OpSignChange(signs[i],module.Raid.Actors[i+2].InstanceID));
+                if(i>=3)module.Raid.Actors[i+2].Statuses.Add(new(){ID=(uint)SID.QuickeningDynamis});
+            }
+            WPos[] Spots(int slot)
+            {
+                module.Arena.Drawn.Clear();setup.DrawArenaForeground(slot,module.Raid.Actors[slot]);
+                return module.Arena.Drawn.ToArray();
+            }
+            Check(Spots(1).Length==0,"No setup points before the laser and F geometry are known");
+            var south=Angle.FromDirection(At(Center,north+180,1)-Center);
+            var rear=new Actor(9000,Center){OID=(uint)OID.RearPowerUnit,Rotation=south};
+            lasers.OnEventIcon(rear,(uint)(clockwise?IconID.RotateCW:IconID.RotateCCW),0);
+            Check(Spots(1).Length==0,"No guessed setup points before Omega F appears");
+            var omega=new Actor(9001,At(Center,north,bossRadius)) {
+                OID=(uint)OID.BossP5,Rotation=south,ModelState=new(){ModelState=(byte)(blades?4:0)}
+            };
+            setup.OnActorPlayActionTimelineEvent(omega,0x1E43);
+            var northDir=At(Center,north,1)-Center;
+            var right=northDir.OrthoR();
+            float along=MathF.Sqrt(19*19-6.75f*6.75f);
+            var waitNorth=Center+along*northDir-turn*6.75f*right;
+            var laneNorth=Center+along*northDir-turn*2.5f*right;
+            var beam=new AOEShapeRect(25,6,25);
+            for(int pulses=0;pulses<=5;++pulses)
+            {
+                if(pulses>0)lasers.OnEventCast(rear,new ActorCastEvent {Action=new(){ID=(uint)(pulses==1?AID.RearLasersFirst:AID.RearLasersRest)}});
+                bool entered=blades&&pulses>=2;
+                var expectedNorth=entered?laneNorth:waitNorth;
+                var expectedSouth=Center-(expectedNorth-Center);
+                var nextBeam=Angle.FromDirection(At(Center,north+180+9*turn*pulses,1)-Center);
+                for(int slot=0;slot<8;++slot)
+                {
+                    var points=Spots(slot);
+                    Check(points.Length==(slot==1?2:1),"Known Sigma roles get one setup point; far gets both");
+                    if(slot==1)
+                    {
+                        Near(points[0],expectedNorth,"Far setup north candidate follows the weapon stage");
+                        Near(points[1],expectedSouth,"Far setup south candidate is exactly symmetric");
+                    }
+                    else Near(points[0],slot>=5?expectedNorth:expectedSouth,"Bind goes F side, attack and near go opposite");
+                    foreach(var point in points)
+                    {
+                        Check((point-Center).Length()<19.1f,"Setup point stays by the wall without leaving the arena");
+                        if(pulses==0)Near(new WPos((point-Center).Length(),0),new WPos(19,0),"Initial setup is radius19");
+                        for(int rim=0;rim<16;++rim)
+                        {
+                            var edge=point+(At(Center,rim*22.5f,0.5f)-Center);
+                            Check(!beam.Check(edge,Center,nextBeam),"Entire guide circle clears the next rotating laser pulse");
+                            if(!blades||entered)
+                                foreach(var aoe in setup.AOEs)
+                                    Check(!aoe.Check(edge),"Entire staff hold/blade entry circle clears actual Omega F AOEs");
+                        }
+                    }
+                }
+                var hints=new TextHints();setup.AddHints(5,module.Raid.Actors[5],hints);
+                Check(hints.Entries.Any(e=>e.Text.Contains(!blades?"대기점 유지":entered?"안전 통로로 이동":"레이저 옆 대기")),"Text follows the displayed hold/enter stage");
+                if(entered)
+                {
+                    for(int step=0;step<=12;++step)
+                    {
+                        var point=WPos.Lerp(waitNorth,laneNorth,step/12f);
+                        Check(!beam.Check(point,Center,nextBeam),"Direct entry path does not cross the next laser pulse");
+                    }
+                }
+            }
+            setup.OnEventCast(omega,new ActorCastEvent {Action=new(){ID=(uint)(blades?AID.SuperliminalSteel:AID.OptimizedBlizzard)}});
+            Check(Spots(1).Length==0,"Setup points stop on actual F attack resolution");
+        }
+        // Reversing the far starting point reverses the two recipients, without changing their places.
+        foreach(float start in new[]{0f,180f})
+        {
+            WPos[] party=[At(Center,270,19),At(Center,start,10),At(Center,180,19),At(Center,234,19),At(Center,216,19),At(Center,315,19),At(Center,0,19),At(Center,45,19)];
+            int first=Enumerable.Range(0,8).Where(i=>i!=1).MaxBy(i=>(party[i]-party[1]).LengthSq());
+            int second=Enumerable.Range(0,8).Where(i=>i!=first).MaxBy(i=>(party[i]-party[first]).LengthSq());
+            Check(first==(start==0?2:6)&&second==(start==0?6:2),"Both far starting candidates hit attack1 and bind2 in opposite orders");
+        }
     }
 
     private static void SigmaTowers(BossModule module,P5Sigma sigma,bool remote,float diagramRotation)

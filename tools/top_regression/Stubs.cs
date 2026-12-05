@@ -103,13 +103,26 @@ namespace BossMod
         }
     }
     public static class Colors { public const uint Safe=1,SafeFromAOE=2; }
-    public abstract class AOEShape;
-    public class AOEShapeRect(float front,float halfWidth,float back=0) : AOEShape;
-    public class AOEShapeCross(float length,float halfWidth) : AOEShape;
+    public abstract class AOEShape
+    {
+        public abstract bool Check(WPos position,WPos origin,Angle rotation);
+    }
+    public class AOEShapeRect(float front,float halfWidth,float back=0) : AOEShape
+    {
+        public override bool Check(WPos position,WPos origin,Angle rotation) => position.InRect(origin,rotation,front,back,halfWidth);
+    }
+    public class AOEShapeCross(float length,float halfWidth) : AOEShape
+    {
+        public override bool Check(WPos position,WPos origin,Angle rotation) => position.InCross(origin,rotation,length,halfWidth);
+    }
     public struct AOEInstance
     {
+        public AOEShape Shape;
+        public WPos Origin;
         public Angle Rotation;
-        public AOEInstance(AOEShape shape,WPos origin,Angle rotation,DateTime activation) { Rotation=rotation; }
+        public DateTime Activation;
+        public AOEInstance(AOEShape shape,WPos origin,Angle rotation,DateTime activation) { Shape=shape;Origin=origin;Rotation=rotation;Activation=activation; }
+        public readonly bool Check(WPos position) => Shape.Check(position,Origin,Rotation);
     }
     public class Arena
     {
