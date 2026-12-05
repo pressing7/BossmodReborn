@@ -27,7 +27,10 @@ static partial class Program
             guide.OnCastStarted(boss,new ActorCastInfo{Action=new(){ID=(uint)(right?AID.DeltaOversampledWaveCannonR:AID.DeltaOversampledWaveCannonL)}});
             WPos Point(float cw,float radius)=>At(Center,north+mirror*cw,radius);
             Near(Spots(near).Single(),Point(270,10),"Omega near initial position remains unchanged");
-            Near(Spots(far).Single(),Point(190,10),"Omega distant initial offset is 10 degrees");
+            var distantCandidates=Spots(far);
+            Check(distantCandidates.Length==2,"First distant holder sees both north and south candidates");
+            Near(distantCandidates[0],Point(350,10),"Northern distant initial candidate leans away from the monitor by 10 degrees");
+            Near(distantCandidates[1],Point(190,10),"Southern distant initial candidate retains its 10-degree offset");
             WPos[] expected=[Point(350,19),Point(280,19),Point(260,19),Point(190,19),Point(45,15),Point(135,15)];
             foreach(int slot in Enumerable.Range(0,8).Where(s=>s!=near&&s!=far))
             {
@@ -39,19 +42,25 @@ static partial class Program
 
             // A complete example with one person on each candidate: two initial
             // explosions, four jumps and two monitor spreads must not clip others.
-            WPos[] positions=[Spots(near).Single(),Spots(far).Single(),..expected];
-            for(int source=0;source<8;++source)
+            foreach(var distant in distantCandidates)
             {
-                float radius=source<2?8:source<6?4:7;
-                for(int target=0;target<8;++target)
-                    if(target!=source)Check((positions[target]-positions[source]).Length()>radius,"Omega initial/jump/monitor radii do not overlap other players");
+                WPos[] positions=[Spots(near).Single(),distant,..expected];
+                for(int source=0;source<8;++source)
+                {
+                    float radius=source<2?8:source<6?4:7;
+                    for(int target=0;target<8;++target)
+                        if(target!=source)Check((positions[target]-positions[source]).Length()>radius,"Omega initial/jump/monitor radii do not overlap other players");
+                }
+                int Closest(int from)=>Enumerable.Range(0,8).Where(i=>i!=from).MinBy(i=>(positions[i]-positions[from]).LengthSq());
+                int Farthest(int from)=>Enumerable.Range(0,8).Where(i=>i!=from).MaxBy(i=>(positions[i]-positions[from]).LengthSq());
+                int nearFirst=Closest(0);
+                Check(nearFirst is 3 or 4,"Near initial selects one of the two near candidates");
+                Check(Closest(nearFirst)==(nearFirst==3?4:3),"Near jump then selects the other near candidate");
+                int farFirst=Farthest(1);
+                Check(farFirst is 2 or 5&&Farthest(farFirst)==(farFirst==2?5:2),"Either distant starting choice hits both numbered players in opposite order");
+                var monitorDirection=Angle.FromDirection(Point(90,1)-Center).ToDirection();
+                Check((distant-Center).Dot(monitorDirection)<-1,"Both distant guide circles clear the monitor half-plane");
             }
-            int Closest(int from)=>Enumerable.Range(0,8).Where(i=>i!=from).MinBy(i=>(positions[i]-positions[from]).LengthSq());
-            int Farthest(int from)=>Enumerable.Range(0,8).Where(i=>i!=from).MaxBy(i=>(positions[i]-positions[from]).LengthSq());
-            int nearFirst=Closest(0);
-            Check(nearFirst is 3 or 4,"Near initial selects one of the two near candidates");
-            Check(Closest(nearFirst)==(nearFirst==3?4:3),"Near jump then selects the other near candidate");
-            Check(Farthest(1)==2&&Farthest(2)==5,"Both distant jumps retain their intended order");
             guide.OnEventCast(boss,new ActorCastEvent{Action=new(){ID=(uint)AID.OversampledWaveCannonAOE}});
             Check(Spots(near).Length==0&&Spots(far).Length==0,"Actual monitor event removes completed guides");
         }
@@ -109,8 +118,19 @@ static partial class Program
             Near(Spots(first,3).Single(),Point(190,19),"Attack2 gets southern far bait, preserving the 10-degree monitor offset");
             Check(Spots(first,6).Length==6,"Partial signs cannot infer an unmarked player's role");
             Mark(Sign.Bind1,4);Mark(Sign.Bind2,5);
-            Near(Spots(first,4).Single(),Point(45,15),"Bind1 gets the northern monitor bait on either monitor side");
-            Near(Spots(first,5).Single(),Point(135,15),"Bind2 gets the southern monitor bait on either monitor side");
+            foreach(int role in new[]{4,5})
+            {
+                var points=Spots(first,role);
+                Check(points.Length==2,"Both bind signs see both monitor-side candidates");
+                Near(points[0],Point(45,15),"Northern monitor candidate is shared by both bind signs");
+                Near(points[1],Point(135,15),"Southern monitor candidate is shared by both bind signs");
+                var bindHints=new TextHints();first.AddHints(roles[role],Player(role),bindHints);
+                Check(bindHints.Entries.Any(e=>e.Text.Contains("북·남 후보")),"Bind hint offers both sides instead of a fixed north/south assignment");
+            }
+            var initialFar=Spots(first,1);
+            Check(initialFar.Length==2,"First distant holder retains both choices when player marks are present");
+            Near(initialFar[0],Point(350,10),"First distant northern candidate with signs");
+            Near(initialFar[1],Point(190,10),"First distant southern candidate with signs");
             Check(Spots(first,6).Length==6,"One stale sign prevents premature unmarked assignment");
             Mark(Sign.Attack1,-1);ndw.Update();Mark(Sign.Attack1,2);
             Near(Spots(first,2).Single(),Point(350,19),"Fresh attack1 gets northern far bait");

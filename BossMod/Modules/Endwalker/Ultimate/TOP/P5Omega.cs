@@ -320,8 +320,7 @@ sealed class P5OmegaOversampledWaveCannon(BossModule module) : Components.Unifor
         {
             Sign.Attack1 => "숫자 1: 보스 정면(북쪽) 원거리 전이",
             Sign.Attack2 => "숫자 2: 보스 후면(남쪽) 원거리 전이",
-            Sign.Bind1 => "속박 1: 모니터 쪽 북쪽 유도",
-            Sign.Bind2 => "속박 2: 모니터 쪽 남쪽 유도",
+            Sign.Bind1 or Sign.Bind2 => "속박 1·2: 모니터 쪽 북·남 후보 중 한 곳",
             _ => HaveAssignments() ? "근거리 전이: 두 후보 중 한 곳" : null
         };
         if (text != null)
@@ -342,7 +341,8 @@ sealed class P5OmegaOversampledWaveCannon(BossModule module) : Components.Unifor
         }
         else if (actor == _ndw.InitialDistantWorld)
         {
-            return [center + 10f * (rot + 2f * _bossAngle + offset).ToDirection()];
+            // Both choices lean away from the monitor, retaining the 10-degree offset.
+            return [center + 10f * (rot - offset).ToDirection(), center + 10f * (rot + 2f * _bossAngle + offset).ToDirection()];
         }
         else
         {
@@ -351,19 +351,17 @@ sealed class P5OmegaOversampledWaveCannon(BossModule module) : Components.Unifor
                 return [center + 19f * (rot - offset).ToDirection()];
             if (sign == Sign.Attack2)
                 return [center + 19f * (rot - 2f * _bossAngle + offset).ToDirection()];
-            if (sign == Sign.Bind1)
-                return [center + 15f * (rot + 0.50f * _bossAngle).ToDirection()];
-            if (sign == Sign.Bind2)
-                return [center + 15f * (rot + 1.50f * _bossAngle).ToDirection()];
+            if (sign is Sign.Bind1 or Sign.Bind2)
+                return [center + 15f * (rot + 0.50f * _bossAngle).ToDirection(), center + 15f * (rot + 1.50f * _bossAngle).ToDirection()];
             if (HaveAssignments())
                 return [center + 19f * (rot - _bossAngle + offset).ToDirection(), center + 19f * (rot - _bossAngle - offset).ToDirection()];
             // No complete current-mechanic assignment: retain the original candidates.
             return
             [
-                center + 19f * (rot - offset).ToDirection(), // '1' - first distant
+                center + 19f * (rot - offset).ToDirection(), // '1' in Korean - north distant candidate
                 center + 19f * (rot - _bossAngle + offset).ToDirection(), // near candidate
                 center + 19f * (rot - _bossAngle - offset).ToDirection(), // near candidate
-                center + 19f * (rot - 2f * _bossAngle + offset).ToDirection(), // '2' in Korean - second distant
+                center + 19f * (rot - 2f * _bossAngle + offset).ToDirection(), // '2' in Korean - south distant candidate
                 center + 15f * (rot + 0.50f * _bossAngle).ToDirection(), // first soaker
                 center + 15f * (rot + 1.50f * _bossAngle).ToDirection(), // second soaker
             ];
