@@ -29,7 +29,8 @@ def prepare(dest):
         (dest / f'{name}.cs').write_text(read(TOP / f'{name}.cs'), encoding='utf-8')
     (dest / 'GroupAssignment.cs').write_text(read(ROOT / 'BossMod/Config/GroupAssignment.cs'), encoding='utf-8')
 
-    source = 'namespace BossMod.Endwalker.Ultimate.TOP;\n'
+    (dest / 'WaymarkState.cs').write_text('using System.Numerics;\n' + read(ROOT / 'BossMod/Data/WaymarkState.cs'), encoding='utf-8')
+    source = 'using System.Runtime.InteropServices;\nnamespace BossMod.Endwalker.Ultimate.TOP;\n'
     enums = read(TOP / 'TOPEnums.cs')
     source += extract.block(enums, r'^public enum SID\b[^\n]*')
     source += extract.block(enums, r'^public enum IconID\b[^\n]*')
@@ -98,22 +99,19 @@ def prepare(dest):
     ''' + extract.method(stacks, 'OnEventIcon') + '\n}\n'
     source += extract.klass(read(TOP / 'P3OversampledWaveCannon.cs'), 'P3OversampledWaveCannon') + '\n'
     source += extract.klass(read(TOP / 'P5Delta.cs'), 'P5Delta') + '\n'
-    for name in ['P5Sigma', 'P5SigmaTowers']:
-        source += extract.klass(read(TOP / 'P5Sigma.cs'), name) + '\n'
-    # Exercise the production final-position methods; shared near/far event targeting
-    # and rotating-laser rendering are outside this geometry harness.
-    final = extract.klass(read(TOP / 'P5Sigma.cs'), 'P5SigmaNearDistantWorld')
-    source += """sealed class P5SigmaRearLasers(BossModule module) : BossComponent(module) {
-        public Angle StartingDir, Rotation;
-    }
-    sealed class P5SigmaNearDistantWorld(BossModule module) : BossComponent(module) {
-        private readonly P5SigmaRearLasers? _lasers = module.FindComponent<P5SigmaRearLasers>();
-        private BitMask _dynamisStacks;
+    # Compile the shared production debuff/jump handlers, without unrelated spread AOEs.
+    shared = read(TOP / 'P5NearDistantWorld.cs')
+    source += """abstract class NearDistantWorld(BossModule module) : BossComponent(module) {
+        public int NumNearJumpsDone, NumDistantJumpsDone;
         public Actor? NearWorld, DistantWorld;
+        private BitMask _completedJumps;
+        private DateTime _firstActivation;
     """
-    for name in ['DrawArenaForeground', 'OnStatusGain', 'SafeSpots']:
-        source += extract.method(final, name) + '\n'
+    for name in ['OnStatusGain', 'OnEventCast']:
+        source += extract.method(shared, name) + '\n'
     source += '}\n'
+    for name in ['P5Sigma', 'P5SigmaTowers', 'P5SigmaRearLasers', 'P5SigmaDoubleAOEs', 'P5SigmaNearDistantWorld']:
+        source += extract.klass(read(TOP / 'P5Sigma.cs'), name) + '\n'
     # Production Omega monitor-position and lifecycle methods; the host supplies
     # the selected near/far actors without duplicating shared debuff tracking.
     omega = extract.klass(read(TOP / 'P5Omega.cs'), 'P5OmegaOversampledWaveCannon')

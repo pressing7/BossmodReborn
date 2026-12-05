@@ -397,6 +397,7 @@ sealed class TOPStates : StateMachineBuilder
     private void P5RunMiSigma(uint id, float delay)
     {
         ActorCast(id, _module.BossP5, AID.RunMiSigmaVersion, delay, 5f, true, "Trio 2 raidwide")
+            .ActivateOnEnter<P5SigmaRearLasers>() // Track player signs before Sigma's debuffs and assignments arrive.
             .SetHint(StateMachine.StateHint.Raidwide);
         ActorTargetable(id + 0x10u, _module.BossP5, false, 3.1f, "Boss disappears")
             .ActivateOnEnter<P5Sigma>() // icons/tethers/statuses appear right as boss disappears
@@ -420,8 +421,7 @@ sealed class TOPStates : StateMachineBuilder
             .DeactivateOnExit<P5Sigma>();
 
         ComponentCondition<P5SigmaRearLasers>(id + 0x100u, 4.3f, static comp => comp.Active)
-            .ActivateOnEnter<P5SigmaDoubleAOEs>()
-            .ActivateOnEnter<P5SigmaRearLasers>();
+            .ActivateOnEnter<P5SigmaDoubleAOEs>();
         ComponentCondition<P5SigmaRearLasers>(id + 0x110u, 10.1f, static comp => comp.NumCasts > 0, "Lasers start"); // note: cast starts 3s before
         ComponentCondition<P5SigmaDoubleAOEs>(id + 0x120u, 3.1f, static comp => comp.NumCasts > 0, "Cross/sides") // note: cast starts ~1.5s before
             .ExecOnEnter<P5SigmaDoubleAOEs>(static comp => comp.Show = true)

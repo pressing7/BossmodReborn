@@ -12,6 +12,7 @@ static partial class Program
     private static void Sigma()
     {
         SigmaFinal();
+        SigmaPlayerSigns();
         // Pair members deliberately do not follow party-list order.
         int[] slots=[5,1,7,3,0,6,2,4];
         IconID[] icons=[IconID.PartySynergyCircle,IconID.PartySynergyTriangle,IconID.PartySynergySquare,IconID.PartySynergyCross];
@@ -133,6 +134,124 @@ static partial class Program
             missing.DrawArenaForeground(0,missingModule.Raid.Actors[0]);
             Check(missingModule.Arena.Drawn.Count==0,"No final candidates without laser component");
         }
+    }
+
+    private static void SigmaPlayerSigns()
+    {
+        Sign[] signs=[Sign.Attack1,Sign.Attack2,Sign.Attack3,Sign.Bind1,Sign.Bind2,Sign.Bind3];
+        for(int heading=0;heading<16;++heading)foreach(bool clockwise in new[]{false,true})
+        {
+            float north=heading*22.5f,rotation=clockwise?1:-1;
+            var module=new BossModule();
+            // IDs deliberately differ from party slots, including the viewed player's ID.
+            for(int slot=0;slot<8;++slot)module.Raid.Actors[slot].InstanceID=(ulong)(1000+17*slot);
+            void Mark(Sign sign,int slot) => module.WorldState.Execute(new WaymarkState.OpSignChange(sign,slot<0?0:module.Raid.Actors[slot].InstanceID));
+            Mark(Sign.Attack1,2); // A leftover from the previous mechanic.
+            var lasers=new P5SigmaRearLasers(module);
+            module.Components.Add(lasers);
+            var rear=new Actor(9000) { OID=(uint)OID.RearPowerUnit,Rotation=Angle.FromDirection(At(Center,north+180,1)-Center) };
+            lasers.OnEventIcon(rear,(uint)(clockwise?IconID.RotateCW:IconID.RotateCCW),0);
+            var guide=new P5SigmaNearDistantWorld(module);
+            void Status(int slot,SID id)
+            {
+                var status=new ActorStatus { ID=(uint)id,ExpireAt=new DateTime(2026,12,6).AddSeconds(30) };
+                module.Raid.Actors[slot].Statuses.Add(status);
+                guide.OnStatusGain(module.Raid.Actors[slot],ref status);
+            }
+            Status(0,SID.HelloNearWorld);Status(1,SID.HelloDistantWorld);
+            WPos[] Spots(int slot)
+            {
+                module.Arena.Drawn.Clear();guide.DrawArenaForeground(slot,module.Raid.Actors[slot]);
+                return module.Arena.Drawn.ToArray();
+            }
+            Near(Spots(0).Single(),At(Center,north-90*rotation,19),"Near holder starts opposite beam rotation, relative to Omega F");
+            Near(Spots(1).Single(),At(Center,north,10),"Distant holder starts toward Omega F at radius10");
+            Check(Spots(2).Length==3,"Unchanged previous-mechanic attack mark does not assign Sigma");
+            Mark(Sign.Attack1,-1);lasers.Update();Mark(Sign.Attack1,2);
+            Near(Spots(2).Single(),At(Center,north+180,19),"Reapplied attack1 selects first far jump");
+            Check(Spots(3).Length==3,"Sequential marking leaves other players' fallback intact");
+            float[] angles=[north+180,north+180+54*rotation,north+180+36*rotation,north-45,north,north+45];
+            for(int i=1;i<signs.Length;++i)Mark(signs[i],i+2);
+            Check(Spots(5).Length==3,"Bind without Dynamis is rejected");
+            for(int slot=5;slot<8;++slot)Status(slot,SID.QuickeningDynamis);
+            for(int i=0;i<signs.Length;++i)
+                Near(Spots(i+2).Single(),At(Center,angles[i],19),"Actual sign resolves exactly one personal point for both rotations");
+            // These checks are independent of Rotation: Bind1 always stays to F's left.
+            Check((Spots(5).Single()-Center).Dot((At(Center,north,1)-Center).OrthoL())>0,"Bind1 always on Omega F's left");
+            Check((Spots(7).Single()-Center).Dot((At(Center,north,1)-Center).OrthoR())>0,"Bind3 always on Omega F's right");
+
+            var setup=new P5SigmaDoubleAOEs(module);
+            string Setup(int slot)
+            {
+                var hints=new TextHints();setup.AddHints(slot,module.Raid.Actors[slot],hints);
+                return string.Join(" ",hints.Entries.Select(e=>e.Text));
+            }
+            Check(Setup(0).Contains("근거리: 오메가 F 반대쪽"),"Near setup goes away from F");
+            Check(Setup(1).Contains("원거리: 오메가 F 쪽 또는 반대쪽"),"Distant setup allows either side");
+            Check(Setup(2).Contains("숫자: 오메가 F 반대쪽"),"Attack setup goes away from F");
+            Check(Setup(5).Contains("속박: 오메가 F 쪽"),"Bind setup goes toward F");
+            Check(Setup(5).Contains("회전 반대편"),"Setup tells players to wait opposite beam rotation");
+
+            Mark(Sign.Attack2,-1);
+            Check(Spots(3).Length==3,"Removing a mark immediately restores original candidates");
+            Mark(Sign.Attack2,4); // Incomplete move: player4 temporarily has two signs.
+            Check(Spots(4).Length==3,"Two marks on one actor do not choose an arbitrary assignment");
+            Mark(Sign.Attack3,-1);
+            Near(Spots(4).Single(),At(Center,angles[1],19),"Moved marker follows InstanceID instead of original party slot");
+            Mark(Sign.Attack3,3);
+            Near(Spots(3).Single(),At(Center,angles[2],19),"Replacing signs updates both personal assignments");
+            Mark(Sign.Attack3,-1);Mark(Sign.Attack2,-1);Mark(Sign.Attack2,3);Mark(Sign.Attack3,4);
+
+            Mark(Sign.Bind1,-1);Mark(Sign.Attack6,5);
+            Check(Spots(5).Length==6,"Attack6 is not confused with Bind1 or attack1");
+            Mark(Sign.Attack6,-1);Mark(Sign.Bind1,5);
+            Mark(Sign.Bind1,-1);Mark(Sign.Ignore1,5);
+            Check(Spots(5).Length==6,"Unrelated mark preserves all original Dynamis candidates");
+            Mark(Sign.Ignore1,-1);Mark(Sign.Bind1,5);
+            Check(lasers.PlayerSign(new Actor(0))==null,"Empty actor ID cannot match missing marks");
+            guide.DrawArenaForeground(-1,module.Raid.Actors[0]);
+            guide.DrawArenaForeground(8,module.Raid.Actors[0]);
+            var outside=new Actor(50000);var dynamicStatus=new ActorStatus{ID=(uint)SID.QuickeningDynamis};
+            guide.OnStatusGain(outside,ref dynamicStatus);
+
+            // The final state deactivates the laser component before the near/far hits.
+            module.Components.Remove(lasers);
+            Mark(Sign.Bind2,-1);
+            Check(Spots(6).Length==6,"Marker removal still updates after laser component deactivation");
+            Mark(Sign.Bind2,6);
+            Near(Spots(6).Single(),At(Center,north,19),"Late marker still resolves after laser component deactivation");
+            void Hit(AID id,int slot) => guide.OnEventCast(rear,new ActorCastEvent{Action=new(){ID=(uint)id},MainTargetID=module.Raid.Actors[slot].InstanceID});
+            Hit(AID.HelloNearWorld,0);
+            Check(Spots(0).Length==0,"Initial near holder guide ends on actual hit");
+            Hit(AID.HelloNearWorldJump,3);
+            Check(guide.NearWorld==module.Raid.Actors[3],"Production base tracks the first near recipient");
+            Check(Spots(3).Length==0,"First near recipient is not sent back to initial holder's point");
+            Near(Spots(4).Single(),At(Center,angles[2],19),"Unresolved second near recipient stays assigned");
+            Hit(AID.HelloDistantWorld,1);Hit(AID.HelloDistantWorldJump,2);
+            Check(Spots(1).Length==0&&Spots(2).Length==0,"Completed far players stop receiving stand guides");
+            Near(Spots(6).Single(),At(Center,north,19),"Second far recipient remains at Omega F side");
+        }
+        // Separate worlds model the live/replay boundary using production sign operations.
+        // This checks state isolation and reconstruction, not execution of a replay file.
+        var live=new BossModule();var replay=new BossModule();
+        for(int i=0;i<8;++i)live.Raid.Actors[i].InstanceID=replay.Raid.Actors[i].InstanceID=(ulong)(500+i);
+        live.WorldState.Execute(new WaymarkState.OpSignChange(Sign.Bind2,503));
+        foreach(var op in live.WorldState.Waymarks.CompareToInitial())replay.WorldState.Execute(op);
+        var liveSigns=new P5SigmaRearLasers(live);var replaySigns=new P5SigmaRearLasers(replay);
+        Check(liveSigns.PlayerSign(live.Raid.Actors[3])==null&&replaySigns.PlayerSign(replay.Raid.Actors[3])==null,"Both worlds reject the same initial leftover sign");
+        WorldState.Operation[] changes=[new WaymarkState.OpSignChange(Sign.Bind2,0),new WaymarkState.OpSignChange(Sign.Bind2,504),new WaymarkState.OpSignChange(Sign.Attack8,505),new WaymarkState.OpSignChange(Sign.Bind2,0)];
+        foreach(var op in changes)
+        {
+            live.WorldState.Execute(op);replay.WorldState.Execute(op);
+            for(int i=0;i<8;++i)
+                Check(liveSigns.PlayerSign(live.Raid.Actors[i])==replaySigns.PlayerSign(replay.Raid.Actors[i]),"Replayed sign operations produce identical actor-specific results");
+        }
+        live.WorldState.Execute(new WaymarkState.OpSignChange(Sign.Attack1,506));
+        Check(liveSigns.PlayerSign(live.Raid.Actors[6])==Sign.Attack1&&replaySigns.PlayerSign(replay.Raid.Actors[6])==null,"Replay does not read live world's player signs");
+        var emptyModule=new BossModule();var emptyLasers=new P5SigmaRearLasers(emptyModule);emptyModule.Components.Add(emptyLasers);
+        var emptyGuide=new P5SigmaNearDistantWorld(emptyModule);
+        emptyGuide.DrawArenaForeground(2,emptyModule.Raid.Actors[2]);
+        Check(emptyModule.Arena.Drawn.Count==0,"Earlier tracking activation cannot show points before laser orientation arrives");
     }
 
     private static void SigmaTowers(BossModule module,P5Sigma sigma,bool remote,float diagramRotation)
