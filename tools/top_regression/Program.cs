@@ -22,7 +22,7 @@ static partial class Program
         Check(config.P2PartySynergyGlobalPriority,"P2 uses global priority by default");
         Check(config.P2PartySynergyG2ReverseAll && !config.P2PartySynergyStackSwapSouth,"P2 reverses G2 and swaps northern stack by default");
         Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors(); Delta(); Sigma(); Omega();
-        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing; P5 Delta swaps, Ruin gating, clockwise layouts and near/far chains; Sigma lineup, spread and absolute-direction tower assignments; Omega mirrored 10-degree positions and AOE spacing.");
+        Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing; P5 Delta swaps, Ruin gating, clockwise layouts and near/far chains; Sigma lineup, spread and absolute-direction tower assignments; Omega mirrored 10-degree positions, AOE spacing, live/replay signs and two-set assignments.");
     }
 
     private static void Groups()
