@@ -116,13 +116,21 @@ static partial class Program
                 delta.OnEventCast(module.PrimaryActor,new ActorCastEvent{Action=new(){ID=(uint)AID.BeyondDefenseAOE},MainTargetID=4});
                 var safe=northSafe?north:-north;
                 delta.OnCastStarted(module.PrimaryActor,new ActorCastInfo{Action=new(){ID=(uint)AID.SwivelCannonR},Rotation=Angle.FromDirection(-safe)});
-                float rotation=northSafe?1:-1;
-                WPos Final(float x,float z)=>Rel(rotation*x,rotation*z);
-                int far1=northSafe?1:0,far2=far1^1;
+                float safeSign=northSafe?1:-1;
+                WPos Final(float x,float z)=>Rel(x,safeSign*z);
+                // Keep the beetle/final axis fixed; the same inner-green players
+                // take each far jump even when the cleave safe side changes.
+                int far1=1,far2=0;
+                var beetleDirection=Rel(-1,0)-Center;
+                Check((DeltaSpots(module,delta,far1).Single()-Center).Dot(beetleDirection)>17.9f,"First far jump stays on actual beetle side for either cleave");
+                Check((DeltaSpots(module,delta,near).Single()-Center).Dot(beetleDirection)>11.9f,"Near initial stays on actual beetle side for either cleave");
+                Check((DeltaSpots(module,delta,far2).Single()-Center).Dot(beetleDirection)<-14.9f,"Second far jump stays on final side for either cleave");
+                if(eyeAngle==270f&&!northSafe)
+                    Near(DeltaSpots(module,delta,far1).Single(),new WPos(Center.X+2,Center.Z+18),"Screenshot case: beetle south, east safe -> first far E2 S18, not E2 N18");
                 Near(DeltaSpots(module,delta,far1).Single(),Final(-18,-2),"Clockwise inner green first far jump");
                 Near(DeltaSpots(module,delta,far2).Single(),Final(15,-11),"Clockwise inner green second far jump");
                 Near(DeltaSpots(module,delta,far).Single(),Final(0,-6),"Far initial at safe6");
-                Near(DeltaSpots(module,delta,near).Single(),Final(-12,-14),"Near initial at W12 N14 rotated");
+                Near(DeltaSpots(module,delta,near).Single(),Final(-12,-14),"Near initial W12 with safe-side offset14");
                 Near(DeltaSpots(module,delta,near1).Single(),Final(-3,-18),"Outer blue first near jump");
                 Near(DeltaSpots(module,delta,near2).Single(),Final(3,-18),"Inner blue second near jump");
                 foreach(SID ruin in new[]{SID.TwiceComeRuin,SID.ThriceComeRuin,SID.ThriceComeRuin2})
