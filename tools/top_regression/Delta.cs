@@ -11,7 +11,7 @@ static partial class Program
         var north=At(Center,eyeAngle,1)-Center;
         WPos Rel(float x,float z)=>Center+x*north.OrthoR()-z*north;
         float[] x=[9,9,13,13,-9,-9,-13,-13];
-        for(int i=0;i<8;++i)module.Raid.Actors[i].Position=Rel(x[i],(i%2==0?-1:1)*(i<6?8:4));
+        for(int i=0;i<8;++i)module.Raid.Actors[i].Position=Rel(x[i],(i%2==0?-1:1)*(i<6?8:3));
         delta.OnActorPlayActionTimelineEvent(new Actor(100,Rel(-20,0)){OID=(uint)OID.BeetleHelper},0x1E43);
         for(int i=0;i<8;i+=2)
             delta.OnTethered(module.Raid.Actors[i],new ActorTetherInfo{ID=(uint)(i<4?TetherID.HWPrepLocalTether:TetherID.HWPrepRemoteTether),Target=(ulong)(i+1)});
@@ -53,8 +53,8 @@ static partial class Program
                 for(int i=0;i<4;++i)Near(spots[i],expected[i],"Only initial green N/S changes to 8");
             }
             var initialBlue=DeltaSpots(initialModule,initial,4);
-            WPos[] blueExpected=[Rel(-9,-8),Rel(-9,8),Rel(-13,-4),Rel(-13,4)];
-            for(int i=0;i<4;++i)Near(initialBlue[i],blueExpected[i],"Initial blue unchanged");
+            WPos[] blueExpected=[Rel(-9,-8),Rel(-9,8),Rel(-13,-3),Rel(-13,3)];
+            for(int i=0;i<4;++i)Near(initialBlue[i],blueExpected[i],"Initial blue inner W9 N/S8, outer W13 N/S3");
             var hints=new TextHints();initial.AddHints(2,initialModule.Raid.Actors[2],hints);
             Check(hints.Entries.Count==0,"No premature break hint before final stage");
 
@@ -69,8 +69,12 @@ static partial class Program
                     bool swap=outer&&(((fists>>(slot/2))&1)==((fists>>(slot/2-1))&1));
                     bool northSide=(slot%2==0)^swap;
                     Check(p.SideAssignment==(northSide?P5Delta.SideAssignment.North:P5Delta.SideAssignment.South),"Only matching outer fists swap");
-                    if(slot<4)Near(DeltaSpots(module,delta,slot).Single(),Rel(11,northSide?-11:11),"Post-fist green wait remains N/S11");
+                    if(slot<4)Near(DeltaSpots(module,delta,slot).Single(),Rel(9,northSide?-8:8),"Post-fist green wait E9 N/S8");
+                    else Near(DeltaSpots(module,delta,slot).Single(),Rel(-9,(northSide?-1:1)*(outer?3:8)),"Post-fist blue waits W9 N/S8 inner, N/S3 outer");
                 }
+                delta.OnUntethered(module.Raid.Actors[4],new ActorTetherInfo{ID=(uint)TetherID.HWRemoteTether,Target=5});
+                for(int slot=4;slot<8;++slot)
+                    Near(DeltaSpots(module,delta,slot).Single(),Rel(-9,delta.Players[slot].SideAssignment==P5Delta.SideAssignment.North?-3:3),"After first blue tether breaks, all blue wait W9 N/S3");
                 foreach(bool northSafe in new[]{true,false})foreach(bool monitorJump in new[]{false,true})
                 {
                     var (mm,dd)=DeltaSetup(eyeAngle,fists);

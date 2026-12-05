@@ -267,8 +267,8 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
                 [
                     TransformRelNorth(-9f, -8f),
                     TransformRelNorth(-9f, +8f),
-                    TransformRelNorth(-13f, -4f),
-                    TransformRelNorth(-13f, +4f)
+                    TransformRelNorth(-13f, -3f),
+                    TransformRelNorth(-13f, +3f)
                 ];
             }
         }
@@ -281,9 +281,9 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
         {
             // now we should have correct assignments
             if (p.IsLocal)
-                return [TransformRelNorth(11f, 11f * dirZ)];
+                return [TransformRelNorth(9f, 8f * dirZ)];
             else
-                return [TransformRelNorth(-13f, (p.PairAssignment == PairAssignment.Inner && NumTethersBroken == 0 ? 8f : 4f) * dirZ)];
+                return [TransformRelNorth(-9f, (p.PairAssignment == PairAssignment.Inner && NumTethersBroken == 0 ? 8f : 3f) * dirZ)];
         }
 
         if (_beyondDefenceTarget == null)
