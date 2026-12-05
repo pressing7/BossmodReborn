@@ -380,6 +380,50 @@ sealed class P5SigmaRearLasers(BossModule module) : Components.GenericRotatingAO
     public Angle Rotation;
     public bool Active => Sequences.Count != 0;
 
+    // Activated at Sigma's start: marks left over from an earlier mechanic are
+    // ignored until their target changes (including removal and reapplication).
+    private readonly ulong[] _lastSigns = Enumerable.Range(0, (int)Sign.Count).Select(i => module.WorldState.Waymarks[(Sign)i]).ToArray();
+    private BitMask _sigmaSigns;
+
+    public override void Update()
+    {
+        base.Update();
+        RefreshSigns();
+    }
+
+    private void RefreshSigns()
+    {
+        for (var i = 0; i < _lastSigns.Length; ++i)
+        {
+            var target = WorldState.Waymarks[(Sign)i];
+            if (target != _lastSigns[i])
+            {
+                _lastSigns[i] = target;
+                _sigmaSigns[i] = target != 0;
+            }
+        }
+    }
+
+    public Sign? PlayerSign(Actor actor)
+    {
+        // The final guide keeps this component's reference after the rotating
+        // laser AOEs stop, so refresh here as well as in Update().
+        RefreshSigns();
+        if (actor.InstanceID == 0)
+            return null;
+        Sign? result = null;
+        for (var i = 0; i < _lastSigns.Length; ++i)
+        {
+            if (_sigmaSigns[i] && _lastSigns[i] == actor.InstanceID)
+            {
+                if (result != null)
+                    return null; // Do not guess during an incomplete reassignment.
+                result = (Sign)i;
+            }
+        }
+        return result;
+    }
+
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (actor.OID != (uint)OID.RearPowerUnit)
@@ -406,11 +450,24 @@ sealed class P5SigmaRearLasers(BossModule module) : Components.GenericRotatingAO
 
 sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(module)
 {
+    private readonly P5SigmaRearLasers? _lasers = module.FindComponent<P5SigmaRearLasers>();
     public bool Show;
     public List<AOEInstance> AOEs = [];
     private readonly AOEShape[] shapes = [new AOEShapeRect(40f, 40f, -4f), new AOEShapeCross(100f, 5f)];
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => Show ? CollectionsMarshal.AsSpan(AOEs) : [];
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+        var sign = _lasers?.PlayerSign(actor);
+        var side = actor.FindStatus(SID.HelloDistantWorld) != null ? "원거리: 오메가 F 쪽 또는 반대쪽" :
+            actor.FindStatus(SID.HelloNearWorld) != null ? "근거리: 오메가 F 반대쪽" :
+            sign is Sign.Bind1 or Sign.Bind2 or Sign.Bind3 && actor.FindStatus(SID.QuickeningDynamis) != null ? "속박: 오메가 F 쪽" :
+            sign is Sign.Attack1 or Sign.Attack2 or Sign.Attack3 ? "숫자: 오메가 F 반대쪽" : null;
+        if (side != null)
+            hints.Add($"{side}; 중앙 빔 회전 반대편에서 대기 → 지팡이/칼날 회피 후 개인 자리", false);
+    }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
@@ -442,6 +499,29 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
 {
     private readonly P5SigmaRearLasers? _lasers = module.FindComponent<P5SigmaRearLasers>();
     private BitMask _dynamisStacks;
+    private BitMask _completed;
+    private Actor? _initialNearWorld;
+    private Actor? _initialDistantWorld;
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+        if (slot < 0 || slot >= PartyState.MaxPartySize || _completed[slot] ||
+            actor == (_initialNearWorld ?? NearWorld) || actor == (_initialDistantWorld ?? DistantWorld))
+            return;
+        var text = AssignedSign(slot, actor) switch
+        {
+            Sign.Attack1 => "숫자 1: 첫 번째 원거리 전이",
+            Sign.Attack2 => "숫자 2: 첫 번째 근거리 전이",
+            Sign.Attack3 => "숫자 3: 두 번째 근거리 전이",
+            Sign.Bind1 => "속박 1: 오메가 F 기준 왼쪽 레이저 유도",
+            Sign.Bind2 => "속박 2: 두 번째 원거리 전이",
+            Sign.Bind3 => "속박 3: 오메가 F 기준 오른쪽 레이저 유도",
+            _ => null
+        };
+        if (text != null)
+            hints.Add(text, false);
+    }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
@@ -453,30 +533,81 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         base.OnStatusGain(actor, ref status);
+        var slot = Raid.FindSlot(actor.InstanceID);
+        if (slot < 0 || slot >= PartyState.MaxPartySize)
+            return;
         if (status.ID == (uint)SID.QuickeningDynamis)
-            _dynamisStacks[Raid.FindSlot(actor.InstanceID)] = true;
+            _dynamisStacks[slot] = true;
+        else if (status.ID == (uint)SID.HelloNearWorld)
+            _initialNearWorld = actor;
+        else if (status.ID == (uint)SID.HelloDistantWorld)
+            _initialDistantWorld = actor;
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        // The base component follows each jump's recipient. Stand positions use
+        // the original debuff holders and stop once that player has been hit.
+        _initialNearWorld ??= NearWorld;
+        _initialDistantWorld ??= DistantWorld;
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID is (uint)AID.HelloNearWorld or (uint)AID.HelloNearWorldJump or
+            (uint)AID.HelloDistantWorld or (uint)AID.HelloDistantWorldJump)
+        {
+            var slot = Raid.FindSlot(spell.MainTargetID);
+            if (slot >= 0 && slot < PartyState.MaxPartySize)
+                _completed.Set(slot);
+        }
+    }
+
+    private Sign? AssignedSign(int slot, Actor actor)
+    {
+        var sign = _lasers?.PlayerSign(actor);
+        return sign switch
+        {
+            Sign.Attack1 or Sign.Attack2 or Sign.Attack3 => sign,
+            Sign.Bind1 or Sign.Bind2 or Sign.Bind3 when _dynamisStacks[slot] => sign,
+            _ => null
+        };
     }
 
     private List<WPos> SafeSpots(int slot, Actor actor)
     {
-        if (_lasers == null) // note: we assume StartingDir is relative south, Rotation is +- 9 degrees
+        if (slot < 0 || slot >= PartyState.MaxPartySize || _completed[slot] ||
+            _lasers == null || _lasers.Rotation == default) // StartingDir is relative south; Rotation is +- 9 degrees.
             return [];
         var center = Arena.Center;
         var startdir = _lasers.StartingDir;
         var rot = _lasers.Rotation;
-        if (actor == NearWorld)
+        _initialNearWorld ??= NearWorld;
+        _initialDistantWorld ??= DistantWorld;
+        if (actor == _initialNearWorld)
         {
             return [center + 19f * (startdir + 10f * rot).ToDirection()];
         }
-        else if (actor == DistantWorld)
+        else if (actor == _initialDistantWorld)
         {
             return [center - 10f * startdir.ToDirection()];
         }
         else
         {
+            var assigned = AssignedSign(slot, actor) switch
+            {
+                Sign.Attack1 => center + 19f * startdir.ToDirection(),
+                Sign.Attack2 => center + 19f * (startdir + 6f * rot).ToDirection(),
+                Sign.Attack3 => center + 19f * (startdir + 4f * rot).ToDirection(),
+                // Bind 1/3 stay on Omega F's left/right, regardless of rotation.
+                Sign.Bind1 => center - 19f * (startdir + 45f.Degrees()).ToDirection(),
+                Sign.Bind2 => center - 19f * startdir.ToDirection(),
+                Sign.Bind3 => center - 19f * (startdir - 45f.Degrees()).ToDirection(),
+                _ => (WPos?)null
+            };
+            if (assigned is WPos position)
+                return [position];
+
             var safespots = new List<WPos>
             {
-                // Candidate locations from the Korean layout; individual bait assignments are not fixed here.
+                // Preserve the original candidates when no valid Sigma sign is available.
                 center + 19f * startdir.ToDirection(), // first far bait spot
                 center + 19f * (startdir + 6f * rot).ToDirection(), // '2' - first near bait spot
                 center + 19f * (startdir + 4f * rot).ToDirection() // '3' - second near bait spot

@@ -6,6 +6,7 @@ namespace BossMod
     {
         public ulong InstanceID = id;
         public uint OID;
+        public ModelStateInfo ModelState;
         public List<ActorStatus> Statuses = [];
         public ActorStatus? FindStatus<T>(T status) where T:Enum
         {
@@ -17,19 +18,44 @@ namespace BossMod
         public Angle Rotation;
         public string Name = "Test player";
     }
-    public struct ActorStatus { public uint ID; }
+    public struct ModelStateInfo { public byte ModelState; }
+    public struct ActorStatus { public uint ID; public DateTime ExpireAt; }
     public struct ActionID { public uint ID; }
     public class ActorCastInfo { public ActionID Action; public float RemainingTime=10; public Angle Rotation; }
     public class ActorCastEvent { public ActionID Action; public ulong MainTargetID; }
     public struct ActorTetherInfo { public uint ID; public ulong Target; }
     public class ActorCollection(PartyState party) { public Actor? Find(ulong id) => party.Actors.FirstOrDefault(a=>a.InstanceID==id); }
-    public class WorldState(PartyState party) { public ActorCollection Actors = new(party); }
+    public class Event<T> { public void Fire(T value) {} }
+    public class ReplayRecorder
+    {
+        public class Output
+        {
+            public Output EmitFourCC(ReadOnlySpan<byte> code) => this;
+            public Output Emit(byte value) => this;
+            public Output Emit(System.Numerics.Vector3 value) => this;
+            public Output EmitActor(ulong value) => this;
+        }
+    }
+    public class WorldState(PartyState party)
+    {
+        public ActorCollection Actors = new(party);
+        public WaymarkState Waymarks = new();
+        public DateTime CurrentTime = new(2026,12,6);
+        public DateTime FutureTime(double seconds) => CurrentTime.AddSeconds(seconds);
+        public abstract class Operation
+        {
+            protected abstract void Exec(WorldState world);
+            public abstract void Write(ReplayRecorder.Output output);
+            public void Execute(WorldState world) => Exec(world);
+        }
+        public void Execute(Operation operation) => operation.Execute(this);
+    }
     public class PartyState
     {
         public const int MaxPartySize = 8;
         public class Member { public ulong ContentId; }
         public Member[] Members = Enumerable.Range(0,8).Select(i => new Member { ContentId = (ulong)i }).ToArray();
-        public int FindSlot(ulong id) => (int)id;
+        public int FindSlot(ulong id) => Array.FindIndex(Actors, actor => actor.InstanceID == id);
         public readonly Actor[] Actors = Enumerable.Range(0,8).Select(i=>new Actor((ulong)i)).ToArray();
         public Actor? this[int slot] => slot is >=0 and <8 ? Actors[slot] : null;
         public List<(int,Actor)> WithSlot(bool a,bool b,bool c) => Actors.Select((actor,slot)=>(slot,actor)).ToList();
@@ -77,7 +103,14 @@ namespace BossMod
         }
     }
     public static class Colors { public const uint Safe=1,SafeFromAOE=2; }
-    public struct AOEInstance { public Angle Rotation; }
+    public abstract class AOEShape;
+    public class AOEShapeRect(float front,float halfWidth,float back=0) : AOEShape;
+    public class AOEShapeCross(float length,float halfWidth) : AOEShape;
+    public struct AOEInstance
+    {
+        public Angle Rotation;
+        public AOEInstance(AOEShape shape,WPos origin,Angle rotation,DateTime activation) { Rotation=rotation; }
+    }
     public class Arena
     {
         public WPos Center = new(100,100);
@@ -91,6 +124,8 @@ namespace BossMod
         public T? FindComponent<T>() where T:BossComponent => Components.OfType<T>().FirstOrDefault();
         public Arena Arena = new();
         public PartyState Raid = new();
+        private WorldState? _worldState;
+        public WorldState WorldState => _worldState ??= new(Raid);
         public Actor PrimaryActor = new(99,new(100,100));
         public DateTime CastFinishAt(ActorCastInfo spell) => new DateTime(2026,12,1).AddSeconds(spell.RemainingTime);
     }
@@ -123,9 +158,10 @@ namespace BossMod
         protected BossModule Module = module;
         protected Arena Arena => Module.Arena;
         protected PartyState Raid => Module.Raid;
-        protected WorldState WorldState => new(Module.Raid);
+        protected WorldState WorldState => Module.WorldState;
         protected void ReportError(string error) => throw new Exception(error);
         public enum PlayerPriority { Irrelevant, Danger, Normal, Interesting }
+        public virtual void Update() {}
         public virtual void OnActorCreated(Actor actor) {}
         public virtual void OnTethered(Actor actor,in ActorTetherInfo tether) {}
         public virtual void OnUntethered(Actor actor,in ActorTetherInfo tether) {}
@@ -146,6 +182,17 @@ namespace BossMod
 
 namespace BossMod.Components
 {
+    public class GenericAOEs(BossModule module) : BossComponent(module)
+    {
+        public int NumCasts;
+        public virtual ReadOnlySpan<AOEInstance> ActiveAOEs(int slot,Actor actor) => [];
+    }
+    public class GenericRotatingAOE(BossModule module) : GenericAOEs(module)
+    {
+        public record Sequence(AOEShape Shape,WPos Origin,Angle Direction,Angle Increment,DateTime Activation,double Interval,int Count,int Preview);
+        public List<Sequence> Sequences=[];
+        protected void AdvanceSequence(int index,DateTime time) => ++NumCasts;
+    }
     public class GenericTowers(BossModule module) : BossComponent(module)
     {
         public struct Tower(WPos position,float radius,int min,int max)
