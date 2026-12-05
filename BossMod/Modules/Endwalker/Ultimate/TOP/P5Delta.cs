@@ -327,10 +327,10 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
             }
         }
         var relNorthSafe = _swivelCannonSafeDir.Dot(_eyeDir) > 0f;
-        // Rotate the WHOLE north-safe layout by 180 degrees for south-safe.
-        // This preserves clockwise travel: north starts east, south starts west.
-        var rotation = relNorthSafe ? 1f : -1f;
-        WDir finalOffset(float x, float z) => rotation * TransformRelNorth(x, z);
+        // Keep west on the beetle side and east on the final side.
+        // Only mirror the north/south offset when the cleave safe side changes.
+        var safeSign = relNorthSafe ? 1f : -1f;
+        WDir finalOffset(float x, float z) => TransformRelNorth(x, safeSign * z);
         if (p.IsLocal)
         {
             if (p.PairAssignment == PairAssignment.Outer)
@@ -340,7 +340,8 @@ sealed class P5Delta(BossModule module) : BossComponent(module)
                 // Never guide the pair together while either player's Ruin is still present.
                 return CanBreakOuterTether(slot) ? [finalOffset(8f, -8f)] : [];
             }
-            var firstDistantJump = p.SideAssignment == (relNorthSafe ? SideAssignment.South : SideAssignment.North);
+            // Inner green keeps its post-fist N/S identity, not safe/unsafe identity.
+            var firstDistantJump = p.SideAssignment == SideAssignment.South;
             return [firstDistantJump ? finalOffset(-18f, -2f) : finalOffset(15f, -11f)];
         }
         else if (_distantWorld == Raid[slot])
