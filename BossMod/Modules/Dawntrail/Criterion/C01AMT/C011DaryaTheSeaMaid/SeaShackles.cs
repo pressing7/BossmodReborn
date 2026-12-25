@@ -6,6 +6,8 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
     private bool _placing = true;
     private (BitMask Players, int Waymark) _correction;
     private DateTime _showAt;
+    private readonly Dictionary<ulong, int> _startingCorners = [];
+    private BitMask _cracked;
 
     public override void Update()
     {
@@ -21,9 +23,27 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
 
     public override void OnActorEAnim(Actor actor, uint state)
     {
-        if (state == (uint)STATE.FirstState && actor.OID == (uint)OID.BlueSphere)
+        if (state != (uint)STATE.FirstState || actor.OID != (uint)OID.BlueSphere)
         {
+            return;
+        }
+        if (_placing)
+        {
+            // Remember the chosen side before anyone starts moving to an intact orb.
+            foreach (var player in Raid.WithoutSlot(false, true, true))
+            {
+                var start = Corner(player);
+                if (start is 2 or 4)
+                {
+                    _startingCorners[player.InstanceID] = start;
+                }
+            }
             _placing = false;
+        }
+        var corner = Corner(actor);
+        if (corner != 0)
+        {
+            _cracked.Set(corner);
         }
     }
 
@@ -32,7 +52,43 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
         if (spell.Action.ID == (uint)AID.AquaBall1)
         {
             _placing = false; // Also stop if the first crack wasn't recorded.
+            _startingCorners.Clear();
         }
+    }
+
+    private int Corner(Actor actor)
+    {
+        var offset = actor.Position - Arena.Center;
+        return (offset.X, offset.Z) switch
+        {
+            (< -1f, < -1f) => 1,
+            (> 1f, < -1f) => 2,
+            (> 1f, > 1f) => 3,
+            (< -1f, > 1f) => 4,
+            _ => 0
+        };
+    }
+
+    private WPos? UncrackedOrb(Actor player)
+    {
+        if (_cracked.NumSetBits() != 2 || player.IsDeadOrDestroyed || !_startingCorners.TryGetValue(player.InstanceID, out var corner))
+        {
+            return null;
+        }
+        if (_cracked[corner])
+        {
+            // Prefer clockwise when both neighboring orbs are intact (2 and 4 cracked).
+            var clockwise = corner % 4 + 1;
+            corner = _cracked[clockwise] ? corner - 1 : clockwise;
+        }
+        foreach (var orb in Module.Enemies((uint)OID.BlueSphere))
+        {
+            if (!orb.IsDestroyed && Corner(orb) == corner)
+            {
+                return orb.Position;
+            }
+        }
+        return null;
     }
 
     // The two spreads must be on opposite sides. Either orientation is valid.
@@ -96,9 +152,9 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
 
     private bool TrySide(Actor actor, out bool atTwo)
     {
-        var offset = actor.Position - Arena.Center;
-        atTwo = offset.X > 1f && offset.Z < -1f;
-        return atTwo || offset.X < -1f && offset.Z > 1f;
+        var corner = Corner(actor);
+        atTwo = corner == 2;
+        return corner is 2 or 4;
     }
 
     private bool ShowCorrection(int slot) => _placing && _correction.Players[slot] && WorldState.CurrentTime >= _showAt;
@@ -158,6 +214,10 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
+        if (UncrackedOrb(pc) is WPos orb)
+        {
+            Arena.ZoneCircleOutline(orb, 0.7f, Colors.Safe, 2f);
+        }
         if (CurrentBaits.Count <= 1)
         {
             return;
