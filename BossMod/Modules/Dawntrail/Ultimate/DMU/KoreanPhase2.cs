@@ -359,7 +359,7 @@ sealed partial class Trine
             if (!firstWaveSectors.Contains(next))
                 continue;
 
-            var isolated = firstWaveSectors.Single(s => s != start && s != next);
+            var isolated = firstWaveSectors.Find(s => s != start && s != next);
             var north = start * 60f + 30f;
             directions = (north - 30f, north + 30f, isolated * 60f);
             return;
