@@ -1,6 +1,6 @@
 ﻿namespace BossMod.Endwalker.Savage.P9SKokytos;
 
-class Charibdys(BossModule module) : Components.VoidzoneAtCastTarget(module, 6, (uint)AID.CharybdisAOE, m => m.Enemies((uint)OID.Charybdis).Where(v => v.EventState != 7), 0.6f);
+class Charibdys(BossModule module) : Components.VoidzoneAtCastTarget(module, 6, (uint)AID.CharybdisAOE, static m => Components.Voidzone.ActiveEventObjects(m, (uint)OID.Charybdis), 0.6f);
 
 class Comet(BossModule module) : Components.Adds(module, (uint)OID.Comet)
 {
@@ -11,8 +11,11 @@ class Comet(BossModule module) : Components.Adds(module, (uint)OID.Comet)
     {
         foreach (var c in Actors)
         {
-            if (!(!IsFinished(c)))
+            if (!!IsFinished(c))
+            {
                 continue;
+            }
+
             Arena.Actor(c, IsActive(c) ? Colors.Enemy : Colors.Object, true);
         }
     }
@@ -40,15 +43,24 @@ class BeastlyBile(BossModule module) : Components.UniformStackSpread(module, 6, 
                 if (c.Position.InCircle(actor.Position, StackRadius))
                 {
                     if (Comet.IsActive(c))
+                    {
                         nearActive = true;
+                    }
                     else
+                    {
                         nearInactive = true;
+                    }
                 }
             }
             if (nearInactive)
+            {
                 hints.Add("GTFO from normal comets!");
+            }
+
             if (!nearActive)
+            {
                 hints.Add("Bait to glowing comet!");
+            }
         }
     }
 
@@ -57,7 +69,10 @@ class BeastlyBile(BossModule module) : Components.UniformStackSpread(module, 6, 
         Stacks.Clear();
         var target = NumCasts < 2 ? Raid.WithoutSlot(false, true, true).FarthestFrom(Module.PrimaryActor.Position) : null;
         if (target != null)
+        {
             AddStack(target, _activation, _forbiddenPlayers);
+        }
+
         base.Update();
     }
 
@@ -68,7 +83,9 @@ class BeastlyBile(BossModule module) : Components.UniformStackSpread(module, 6, 
             ++NumCasts;
             _activation = WorldState.FutureTime(6);
             foreach (var t in spell.Targets)
+            {
                 _forbiddenPlayers.Set(Raid.FindSlot(t.ID));
+            }
         }
     }
 }
@@ -86,7 +103,9 @@ class Thunderbolt(BossModule module) : Components.GenericBaitAway(module, (uint)
         CurrentBaits.Clear();
         Raid.WithoutSlot(false, true, true).SortedByRange(Module.PrimaryActor.Position, _sorted);
         for (var i = 0; i < _sorted.Count && i < 4; ++i)
+        {
             CurrentBaits.Add(new(Module.PrimaryActor, _sorted[i], _shape));
+        }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -120,7 +139,9 @@ class Thunderbolt(BossModule module) : Components.GenericBaitAway(module, (uint)
         {
             ++NumCasts;
             foreach (var t in spell.Targets)
+            {
                 ForbiddenPlayers.Set(Raid.FindSlot(t.ID));
+            }
         }
     }
 }
@@ -131,7 +152,17 @@ class EclipticMeteor(BossModule module) : Components.GenericLineOfSightAOE(modul
     {
         if (iconID == (uint)IconID.EclipticMeteor)
         {
-            Modify(actor.Position, Module.Enemies((uint)OID.Comet).Where(c => c != actor && !Comet.IsFinished(c)).Select(c => (c.Position, c.HitboxRadius)));
+            var comets = Module.Enemies((uint)OID.Comet);
+            List<(WPos, float)> blockers = new(comets.Count);
+            for (var i = 0; i < comets.Count; ++i)
+            {
+                var c = comets[i];
+                if (c != actor && !Comet.IsFinished(c))
+                {
+                    blockers.Add((c.Position, c.HitboxRadius));
+                }
+            }
+            Modify(actor.Position, blockers);
         }
     }
 }

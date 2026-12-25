@@ -1,10 +1,11 @@
 ﻿namespace BossMod.Endwalker.Alliance.A12Rhalgr;
 
+sealed class LightningReign(BossModule module) : Components.RaidwideCast(module, (uint)AID.LightningReign);
 sealed class DestructiveBolt(BossModule module) : Components.BaitAwayCast(module, (uint)AID.DestructiveBoltAOE, 3f, tankbuster: true, damageType: AIHints.PredictedDamageType.Tankbuster);
 sealed class StrikingMeteor(BossModule module) : Components.SimpleAOEs(module, (uint)AID.StrikingMeteor, 6f);
 sealed class BronzeLightning(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BronzeLightning, new AOEShapeCone(50f, 22.5f.Degrees()), 4);
 
-[ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "Malediktus", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 866u, NameID = 11273u, SortOrder = 3, PlanLevel = 90)]
+[ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "veyn (ported from upstream and modified by The Combat Reborn Team - Malediktus)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 866u, NameID = 11273u, SortOrder = 3, PlanLevel = 90)]
 public sealed class A12Rhalgr : BossModule
 {
     public A12Rhalgr(WorldState ws, Actor primary) : this(ws, primary, BuildArena()) { }

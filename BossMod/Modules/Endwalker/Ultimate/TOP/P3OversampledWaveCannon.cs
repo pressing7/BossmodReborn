@@ -1,6 +1,6 @@
 ﻿namespace BossMod.Endwalker.Ultimate.TOP;
 
-sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
+sealed partial class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
 {
     private Actor? _boss;
     private Angle _bossAngle;
@@ -11,15 +11,18 @@ sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
     private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
 
     private DateTime _resolve;
+    private readonly ArcList[] _safeAngles = Utils.GenArray(PartyState.MaxPartySize, () => new ArcList(default, 50f));
 
     private static readonly AOEShapeCone _shape = new(40f, 90f.Degrees());
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_playerOrder[slot] != 0)
+        {
             hints.Add($"Order: {(IsMonitor(slot) != default ? "M" : "N")}{_playerOrder[slot]}", false);
+        }
 
-        if (AssignedMonitorDirection(slot) is Angle direction)
+        if (!_config.UseNAUR && AssignedMonitorDirection(slot) is Angle direction)
             hints.Add($"Monitor: {DirectionName(direction)}; face {DirectionName(direction - _playerAngles[slot])}", false);
 
         var aoes = AOEs(slot);
@@ -28,30 +31,84 @@ sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
         {
             var a = aoes[i];
             if (!a.source && _shape.Check(actor.Position, a.origin, a.rot))
+            {
                 ++numHitBy;
+            }
         }
         if (numHitBy != 1)
+        {
             hints.Add($"Hit by {numHitBy} monitors!");
+        }
     }
 
     public override void AddMovementHints(int slot, Actor actor, MovementHints movementHints)
     {
         foreach (var p in SafeSpots(slot))
+        {
             if (p.assigned)
+            {
                 movementHints.Add(actor.Position, p.pos, Colors.Safe);
+            }
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         hints.PredictedDamage.Add(new(Raid.WithSlot(false, true, true).Mask(), _resolve, AIHints.PredictedDamageType.Raidwide));
 
-        if (!_config.P3MonitorForbiddenDirections || AssignedMonitorDirection(slot) is not Angle direction)
+        if (!IsMonitor(slot) || !_config.P3MonitorForbiddenDirections)
+        {
             return;
+        }
 
-        // The debuff fires to the player's left/right, so convert the requested emission direction to facing.
-        // Leave a three-degree tolerance around that facing for Smart Character Orientation.
-        var facing = direction - _playerAngles[slot];
-        hints.ForbiddenDirections.Add(((facing + 180f.Degrees()).Normalized(), 177f.Degrees(), _resolve));
+        if (!_config.UseNAUR)
+        {
+            AddKoreanFacing(slot, hints);
+            return;
+        }
+
+        var safeCW = _bossAngle.Rad > 0;
+
+        var targetCW = (_config.LastMonitorSouth, _playerOrder[slot]) switch
+        {
+            (_, 1) => safeCW,
+            (_, 3) => !safeCW,
+            (true, 2) => !safeCW,
+            (false, 2) => safeCW,
+            _ => false
+        };
+
+        var al = _safeAngles[slot];
+        al.Forbidden.Clear();
+        al.Center = actor.Position;
+
+        var raid = Raid.WithoutSlot(false, true, true);
+        var raidL = ArrayListWrapper<Actor>.Wrap(raid);
+        var safeConePlayers = raidL.ClockOrder(actor, Arena.Center, !targetCW);
+        if (safeConePlayers.Length >= 4)
+        {
+            var scp = safeConePlayers.AsSpan().Slice(2, 2);
+            if (targetCW)
+            {
+                scp.Reverse();
+            }
+
+            var angleRight = actor.AngleTo(scp[0]);
+            var angleLeft = actor.AngleTo(scp[1]);
+
+            // forbid angle ranges that don't face the player toward or away from their intended targets
+            al.ForbidArc(angleLeft, (angleRight + 180f.Degrees()).Normalized());
+            al.ForbidArc((angleLeft + 180f.Degrees()).Normalized(), angleRight);
+
+            // forbid any angle that would hit the boss with the monitor; eliminates one of the two remaining facing cones
+            var dirToUnsafeCleave = actor.DirectionTo(Arena.Center).ToAngle() - _playerAngles[slot];
+            al.ForbidArc(dirToUnsafeCleave - 90.Degrees(), dirToUnsafeCleave + 90f.Degrees());
+
+            foreach (var (min, max) in al.Forbidden.Segments)
+            {
+                hints.ForbiddenDirections.Add((((max + min) * 0.5f).Radians(), ((max - min) * 0.5f).Radians() + 1f.Degrees(), _resolve));
+            }
+        }
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
@@ -59,16 +116,22 @@ sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
         foreach (var a in AOEs(pcSlot))
         {
             if (a.source)
+            {
                 _shape.Outline(Arena, a.origin, a.rot);
+            }
             else
+            {
                 _shape.Draw(Arena, a.origin, a.rot, a.safe ? Colors.SafeFromAOE : default);
+            }
         }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         foreach (var p in SafeSpots(pcSlot))
+        {
             Arena.ZoneCircleOutline(p.pos, 1f, p.assigned ? Colors.Safe : default);
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
@@ -85,11 +148,25 @@ sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
             if (++_numPlayerAngles == 3)
             {
                 int n = 0, m = 0;
-                foreach (var sg in Service.Config.Get<TOPConfig>().P3MonitorsAssignments.Resolve(Raid).OrderBy(sg => sg.group))
+                var assignments = Service.Config.Get<TOPConfig>().MonitorsAssignments.Resolve(Raid);
+                for (var i = 1; i < assignments.Count; ++i)
+                {
+                    var cur = assignments[i];
+                    var j = i;
+                    while (j > 0 && assignments[j - 1].group > cur.group)
+                    {
+                        assignments[j] = assignments[j - 1];
+                        --j;
+                    }
+                    assignments[j] = cur;
+                }
+                foreach (var sg in assignments)
                 {
                     _playerOrder[sg.slot] = IsMonitor(sg.slot) ? ++m : ++n;
                     if (IsMonitor(sg.slot))
+                    {
                         _monitorOrder.Add(sg.slot);
+                    }
                 }
             }
         }
@@ -115,60 +192,83 @@ sealed class P3OversampledWaveCannon(BossModule module) : BossComponent(module)
 
     private List<(WPos pos, bool assigned)> SafeSpots(int slot)
     {
-        if (_numPlayerAngles < 3 || _bossAngle == default)
-            return [];
+        if (!_config.UseNAUR)
+            return KoreanSafeSpots(slot);
 
-        WPos adjust(float x, float z) => Arena.Center + new WDir(BossCleaveEast ? -x : x, z);
+        if (_numPlayerAngles < 3 || _bossAngle == default)
+        {
+            return [];
+        }
+
+        WPos adjust(float x, float z) => Arena.Center + new WDir(_bossAngle.Rad < 0 ? -x : x, z);
         var safespots = new List<(WPos, bool)>(5);
         if (IsMonitor(slot))
         {
-            safespots.Add((adjust(7f, -12f), _playerOrder[slot] == 1));
-            safespots.Add((adjust(12f, -4.5f), _playerOrder[slot] == 2));
-            safespots.Add((adjust(12f, 4.5f), _playerOrder[slot] == 3));
+            var nextSlot = 0;
+            if (!_config.LastMonitorSouth)
+            {
+                safespots.Add((adjust(10f, -11f), _playerOrder[slot] == ++nextSlot));
+            }
+
+            safespots.Add((adjust(-11f, -9f), _playerOrder[slot] == ++nextSlot));
+            safespots.Add((adjust(-11f, +9f), _playerOrder[slot] == ++nextSlot));
+            if (_config.LastMonitorSouth)
+            {
+                safespots.Add((adjust(10f, 11f), _playerOrder[slot] == ++nextSlot));
+            }
         }
         else
         {
-            safespots.Add((adjust(1f, -18f), _playerOrder[slot] == 1));
-            safespots.Add((adjust(-1f, 0f), _playerOrder[slot] == 2));
-            safespots.Add((adjust(-13f, 0f), _playerOrder[slot] == 3));
-            safespots.Add((adjust(1f, 8.5f), _playerOrder[slot] == 4));
-            safespots.Add((adjust(1f, 18f), _playerOrder[slot] == 5));
+            var nextSlot = 0;
+            var wall = _config.UseNAUR;
+            safespots.Add((adjust(1f, wall ? -19f : -15f), _playerOrder[slot] == ++nextSlot));
+            if (_config.LastMonitorSouth)
+            {
+                safespots.Add((adjust(10f, -11f), _playerOrder[slot] == ++nextSlot));
+            }
+
+            safespots.Add((adjust(wall ? 18f : 15f, wall ? -6f : -4f), _playerOrder[slot] == ++nextSlot));
+            safespots.Add((adjust(wall ? 18f : 15f, wall ? 6f : 4f), _playerOrder[slot] == ++nextSlot));
+            if (!_config.LastMonitorSouth)
+            {
+                safespots.Add((adjust(10f, 11f), _playerOrder[slot] == ++nextSlot));
+            }
+
+            safespots.Add((adjust(1f, wall ? 19f : 15f), _playerOrder[slot] == ++nextSlot));
         }
         return safespots;
-    }
-
-    private bool BossCleaveEast => _boss != null && (_boss.Rotation + _bossAngle).ToDirection().X > 0f;
-
-    private Angle? AssignedMonitorDirection(int slot)
-    {
-        if (_numPlayerAngles < 3 || _boss == null || _bossAngle == default || !IsMonitor(slot))
-            return null;
-
-        return _playerOrder[slot] switch
-        {
-            1 => (BossCleaveEast ? -90f : 90f).Degrees(), // away from the boss cleave, toward monitors 2/3
-            2 => 180f.Degrees(), // north, toward monitor 1 and non-monitor 1
-            3 => 0f.Degrees(), // south, toward non-monitors 4/5
-            _ => null
-        };
-    }
-
-    private static string DirectionName(Angle angle)
-    {
-        var dir = angle.ToDirection();
-        return MathF.Abs(dir.X) > MathF.Abs(dir.Z) ? dir.X > 0f ? "E" : "W" : dir.Z < 0f ? "N" : "S";
     }
 
     private (WPos origin, Angle rot, bool safe, bool source)[] AOEs(int slot)
     {
         var isMonitor = IsMonitor(slot);
-        var order = (isMonitor, _playerOrder[slot]) switch
+        int order;
+        if (!_config.UseNAUR)
+            order = KoreanSource(isMonitor, _playerOrder[slot]);
+        else if (_config.LastMonitorSouth)
         {
-            (_, 1) => 2, // monitor 1 and non-monitor 1 are hit by monitor 2
-            (true, 2 or 3) => 1, // monitors 2/3 are hit by monitor 1
-            (false, 2 or 3) => 0, // non-monitors 2/3 are hit by the boss
-            _ => 3 // non-monitors 4/5 are hit by monitor 3
-        };
+            // NA strat, M3 is SE/SW
+            order = (isMonitor, _playerOrder[slot]) switch
+            {
+                (true, 1 or 2) => 0, // M1/M2 are hit by boss
+                (true, 3) => 2, // M3 is hit by M2
+
+                (_, 1 or 2) => 1, // N1/N2 are hit by M1
+                (_, 3 or 4) => 3, // N3/N4 are hit by M3
+                _ => 2 // N5 is hit by M2
+            };
+        }
+        else
+        {
+            // EU strat, M1 is NE/NW
+            order = (isMonitor, _playerOrder[slot]) switch
+            {
+                (_, 1) => 2, // N1/M1 are hit by M2
+                (true, _) => 0, // M2/M3 are hit by boss
+                (_, 2 or 3) => 1, // N2/N3 are hit by M1
+                _ => 3, // N4/N5 are hit by M3
+            };
+        }
         var aoes = AOEs();
         var len = aoes.Length;
         var aoesNew = new (WPos, Angle, bool, bool)[len];
@@ -203,12 +303,16 @@ sealed class P3OversampledWaveCannonSpread(BossModule module) : Components.Unifo
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is (uint)AID.OversampledWaveCannonR or (uint)AID.OversampledWaveCannonL)
+        {
             AddSpreads(Raid.WithoutSlot(true, true, true), Module.CastFinishAt(spell));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.OversampledWaveCannonAOE)
+        {
             Spreads.Clear();
+        }
     }
 }

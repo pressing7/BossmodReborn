@@ -2,8 +2,8 @@
 
 sealed class P2SanctityOfTheWard2HeavensStakeCircles(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HeavensStakeAOE, 7f);
 sealed class P2SanctityOfTheWard2HeavensStakeDonut(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HeavensStakeDonut, new AOEShapeDonut(15f, 30f));
-sealed class P2SanctityOfTheWard2VoidzoneFire(BossModule module) : Components.Voidzone(module, 7f, m => m.Enemies((uint)OID.VoidzoneFire).Where(z => z.EventState != 7));
-sealed class P2SanctityOfTheWard2VoidzoneIce(BossModule module) : Components.Voidzone(module, 7f, m => m.Enemies((uint)OID.VoidzoneIce).Where(z => z.EventState != 7));
+sealed class P2SanctityOfTheWard2VoidzoneFire(BossModule module) : Components.Voidzone(module, 7f, static m => Components.Voidzone.ActiveEventObjects(m, (uint)OID.VoidzoneFire));
+sealed class P2SanctityOfTheWard2VoidzoneIce(BossModule module) : Components.Voidzone(module, 7f, static m => Components.Voidzone.ActiveEventObjects(m, (uint)OID.VoidzoneIce));
 
 sealed class P2SanctityOfTheWard2Knockback(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.FaithUnmoving, 16f)
 {
@@ -20,7 +20,7 @@ sealed class P2SanctityOfTheWard2Knockback(BossModule module) : Components.Simpl
 }
 
 // note: technically it's a 2-man stack, but that is not really helpful here...
-sealed class P2SanctityOfTheWard2HiemalStorm(BossModule module) : Components.CastCounter(module, (uint)AID.HiemalStormAOE)
+sealed class P2SanctityOfTheWard2HiemalStorm(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.HiemalStorm, (uint)AID.HiemalStormAOE, 0.7d, "")
 {
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
@@ -111,7 +111,10 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
             foreach (var tower in Towers)
             {
                 if (!!tower.ForbiddenSoakers[slot])
+                {
                     continue;
+                }
+
                 movementHints.Add(from, tower.Position, color);
             }
         }
@@ -164,7 +167,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
             _activeTowers.Set(index);
 
             if (Active)
+            {
                 InitAssignments();
+            }
         }
     }
 
@@ -172,7 +177,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
     {
         base.OnEventCast(caster, spell);
         if (spell.Action.ID == (uint)AID.HiemalStormAOE)
+        {
             _stormsDone = true;
+        }
     }
 
     // note: might as well use statuses...
@@ -187,7 +194,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
         {
             var config = Service.Config.Get<DSW2Config>();
             if (InitQuadrantAssignments(config))
+            {
                 InitQuadrantSwaps(config);
+            }
         }
     }
 
@@ -251,9 +260,13 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
 
             var isTH = Raid[slot]?.Role is Role.Tank or Role.Healer;
             if (isTH == _preyOnTH)
+            {
                 _quadrants[quadrant].PreySlot = slot;
+            }
             else
+            {
                 _quadrants[quadrant].NonPreySlot = slot;
+            }
         }
         return validAssignments;
     }
@@ -326,7 +339,10 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
             var swapQ1 = q1swap ? q1 : q2; // prey-role assigned to this quadrant is not a prey target
             var swapQ2 = q1 ^ 1; // arbitrary
             if (!_preyTargets[_quadrants[swapQ2].PreySlot])
+            {
                 swapQ2 ^= 2; // we guessed wrong - our prey target to swap with is in remaining quadrant
+            }
+
             SwapPreyQuadrants(swapQ1, swapQ2);
             _preySwap = $"{QuadrantSwapHint(swapQ1)}/{QuadrantSwapHint(swapQ2)}";
         }
@@ -350,7 +366,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
     private bool InitOuterTowers(DSW2Config config)
     {
         if (config.P2Sanctity2OuterTowers == DSW2Config.P2OuterTowers.None)
+        {
             return false;
+        }
 
         // start by assigning towers in preferred direction
         var q1 = _preyTargets[_quadrants[0].PreySlot] ? 0 : 1;
@@ -413,7 +431,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
         {
             var remaining = new BitMask(towers ^ (1u << taken));
             if (remaining.Any())
+            {
                 AssignTower(_quadrants[q].NonPreySlot, remaining.LowestSetBit() + 3 * q);
+            }
         }
         assignNonPrey(q1, q1towers, q1selected);
         assignNonPrey(q2, q2towers, q2selected);
@@ -437,7 +457,16 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
         }
 
         // if we still have unassigned towers, assign each of them to each remaining player
-        int[] ambiguousSlots = [.. _quadrants.Select(q => q.NonPreySlot).Where(slot => _players[slot].AssignedTowers.None())];
+        List<int> ambiguousList = new(_quadrants.Length);
+        for (var q = 0; q < _quadrants.Length; ++q)
+        {
+            var nonPrey = _quadrants[q].NonPreySlot;
+            if (_players[nonPrey].AssignedTowers.None())
+            {
+                ambiguousList.Add(nonPrey);
+            }
+        }
+        var ambiguousSlots = ambiguousList.ToArray();
         for (var t = 12; t < _towerIndices.Length; ++t)
         {
             if (TowerUnassigned(t))
@@ -458,7 +487,10 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
         {
             ref var t = ref Towers.AsSpan()[index];
             if (t.ForbiddenSoakers.None())
+            {
                 t.ForbiddenSoakers = new(ulong.MaxValue);
+            }
+
             t.ForbiddenSoakers.Clear(slot);
         }
     }
@@ -472,11 +504,15 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
             for (var q = 0; q < _quadrants.Length; ++q)
             {
                 if (_players[_quadrants[q].NonPreySlot].AssignedTowers.Any())
+                {
                     continue;
+                }
 
                 var potential = FindUnassignedUnambiguousInnerTower(q);
                 if (potential == -1)
+                {
                     continue; // this quadrant has 2 or 0 unassigned inner towers
+                }
 
                 if (unambiguousInnerTower == -1)
                 {
@@ -494,7 +530,9 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
             }
 
             if (unambiguousInnerTower == -1)
+            {
                 return;
+            }
 
             AssignTower(_quadrants[unambiguousQuadrant].NonPreySlot, unambiguousInnerTower);
         }
@@ -525,9 +563,13 @@ sealed class P2SanctityOfTheWard2Towers1(BossModule module) : Components.CastTow
         var available1 = TowerUnassigned(candidate1);
         var available2 = TowerUnassigned(candidate2);
         if (available1 == available2)
+        {
             return -1;
+        }
         else
+        {
             return available1 ? candidate1 : candidate2;
+        }
     }
 
     private WPos StormPlacementPosition(int quadrant)
@@ -590,7 +632,9 @@ sealed class P2SanctityOfTheWard2Towers2(BossModule module) : Components.CastTow
 
             // assign non-prey-role positions here
             if (first)
+            {
                 InitNonPreyAssignments();
+            }
         }
     }
 
@@ -600,7 +644,7 @@ sealed class P2SanctityOfTheWard2Towers2(BossModule module) : Components.CastTow
         {
             var index = ClassifyTower(spell.LocXZ);
             var forbidden = Raid.WithSlot(true, true, true).WhereSlot(s => _playerTowers[s] >= 0 && _playerTowers[s] != index).Mask();
-            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: forbidden));
+            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: forbidden, activation: Module.CastFinishAt(spell), actorID: caster.InstanceID));
         }
     }
 
@@ -623,7 +667,10 @@ sealed class P2SanctityOfTheWard2Towers2(BossModule module) : Components.CastTow
                         _ => towerOffset.X > 0 ? 2 : 6
                     };
                     if (_preyTargets[slot])
+                    {
                         towerIndex = (towerIndex + 4) & 7; // preys will rotate 180 degrees
+                    }
+
                     _playerTowers[slot] = towerIndex;
                 }
             }
@@ -646,9 +693,14 @@ sealed class P2SanctityOfTheWard2Towers2(BossModule module) : Components.CastTow
             {
                 var tower = 2 * quadrant;
                 if (config.P2Sanctity2NonPreyTowerCW)
+                {
                     tower += 1;
+                }
                 else
+                {
                     tower = tower == 0 ? 7 : tower - 1;
+                }
+
                 _playerTowers[slot] = tower;
             }
         }

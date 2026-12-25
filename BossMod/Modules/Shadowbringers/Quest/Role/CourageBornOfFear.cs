@@ -42,7 +42,9 @@ class SanctifiedFireII(BossModule module) : Components.BaitAwayIcon(module, 5f, 
     {
         // for some reason, the magus can just forget to cast the two followups, leaving lue-reeq to run around like a moron
         if (WorldState.CurrentTime > Timeout && CurrentBaits.Count > 0)
+        {
             Reset();
+        }
     }
 
     private void Reset()
@@ -56,17 +58,21 @@ class SanctifiedFireII(BossModule module) : Components.BaitAwayIcon(module, 5f, 
     {
         base.OnEventIcon(actor, iconID, targetID);
         if (iconID == IID)
+        {
             Timeout = WorldState.FutureTime(10d);
+        }
     }
 
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == 0x29E5u && ++NumCasts >= 3)
+        {
             Reset();
+        }
     }
 }
 
-class FireVoidzone(BossModule module) : Components.VoidzoneAtCastTarget(module, 5f, (uint)AID.SanctifiedFireII1, m => m.Enemies(0x29E5).Where(e => e.EventState != 7), 0.25f);
+class FireVoidzone(BossModule module) : Components.VoidzoneAtCastTarget(module, 5f, (uint)AID.SanctifiedFireII1, static m => Components.Voidzone.ActiveEventObjects(m, 0x29E5), 0.25f);
 
 class ImmaculateWarriorStates : StateMachineBuilder
 {
@@ -85,14 +91,23 @@ class ImmaculateWarriorStates : StateMachineBuilder
             .ActivateOnEnter<RainOfLight>()
             .ActivateOnEnter<ArrowOfFortitude>()
             .ActivateOnEnter<BodkinVolley>()
-            .Raw.Update = () => Module.Enemies((uint)OID.Andreia).All(x => x.IsDeadOrDestroyed);
+            .Raw.Update = () => Module.Enemies((uint)OID.Andreia).TrueForAll(x => x.IsDeadOrDestroyed);
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.Quest, GroupID = 68814, NameID = 8782)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.Quest, GroupID = 68814, NameID = 8782)]
 public class ImmaculateWarrior(WorldState ws, Actor primary) : BossModule(ws, primary, new(-247, 688.5f), new ArenaBoundsCircle(19.5f))
 {
-    protected override void DrawEnemies(int pcSlot, Actor pc) => Arena.Actors(WorldState.Actors.Where(x => !x.IsAlly));
+    protected override void DrawEnemies(int pcSlot, Actor pc)
+    {
+        foreach (var a in WorldState.Actors)
+        {
+            if (!a.IsAlly)
+            {
+                Arena.Actor(a);
+            }
+        }
+    }
 
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {

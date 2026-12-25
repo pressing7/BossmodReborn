@@ -97,7 +97,7 @@ sealed class P2Nails(BossModule module) : BossComponent(module)
         }
 
         _killOrder.Clear();
-        if (_config.P2NailOrder == UWUConfig.NailKillOrder.ZNails)
+        if (_config.NailOrder == UWUConfig.NailKillOrder.ZNails)
         {
             for (var pass = 0; pass < 2; ++pass)
             {
@@ -145,7 +145,6 @@ sealed class P2Nails(BossModule module) : BossComponent(module)
             var n = _nails[i];
             if (hints.FindEnemy(n) is { } e)
             {
-                e.ForbidDOTs = true;
                 var stacked = n.FindStatus(1544u)?.Extra >= 2;
                 if (countOrder == 0)
                 {

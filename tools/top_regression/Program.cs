@@ -21,8 +21,30 @@ static partial class Program
         Check(config.P1ProgramLoopGlobalPriority && config.P1PantokratorGlobalPriority,"Existing global priority settings default to true");
         Check(config.P2PartySynergyGlobalPriority,"P2 uses global priority by default");
         Check(config.P2PartySynergyG2ReverseAll && !config.P2PartySynergyStackSwapSouth,"P2 reverses G2 and swaps northern stack by default");
-        Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors(); Delta(); Sigma(); Omega();
+        Presets(); Groups(); Pantokrator(); Tethers(); WaveCannons(); PartySynergy(); Monitors(); Delta(); Sigma(); Omega();
         Console.WriteLine($"PASS: {checks} assertions; TOP P1/P2 priorities and positions; P3 priorities, mirrored monitor positions, recipients and left/right facing; P5 Delta swaps, Ruin gating, clockwise layouts and near/far chains; Sigma lineup, spread and absolute-direction tower assignments; Omega mirrored 10-degree positions, AOE spacing, live/replay signs and two-set assignments.");
+    }
+
+    private static void Presets()
+    {
+        var config = Service.Config.Get<TOPConfig>();
+        var module = new BossModule();
+        var tether = new P1ProgramLoop(module);
+        tether._towers.Add(new Actor(0,At(Center,0,13)));
+        tether._towers.Add(new Actor(1,At(Center,180,13)));
+        var guide = new P1WaveCannonKyrios(module);
+        Check(!config.UseNAUR,"Korean setup is the default");
+        config.UseNAUR = true;
+        Near(tether.Drop(1)!.Value, At(Center,90,18),"NAUR keeps the original tether radius");
+        Check(!config.PantokratorGlobalPriority && config.LastMonitorSouth && config.PantokratorNESW, "NAUR overrides ranks and sides");
+        guide.DrawArenaForeground(0,module.Raid.Actors[0]);
+        Check(module.Arena.Drawn.Count == 0,"NAUR uses its separate cannon component without the KR overlay");
+        var synergy = new P2PartySynergy(module);
+        synergy.OnEventIcon(module.Raid.Actors[1],(uint)IconID.PartySynergyCross,0);
+        Check(synergy.PlayerStates[1].Order == 1,"NAUR keeps Cross first");
+        config.UseNAUR = false;
+        Near(tether.Drop(1)!.Value, At(Center,90,15),"Switching back restores KR tether radius");
+        Check(config.PantokratorGlobalPriority && !config.LastMonitorSouth && !config.PantokratorNESW, "NAUR did not change saved ranks");
     }
 
     private static void Groups()

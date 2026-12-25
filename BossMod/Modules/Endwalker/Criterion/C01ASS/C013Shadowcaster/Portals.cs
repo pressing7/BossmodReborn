@@ -8,7 +8,9 @@ static class Portals
     public static WPos? DestinationForEAnim(Actor actor, uint state)
     {
         if (actor.OID != (uint)OID.Portal)
+        {
             return null;
+        }
 
         var rotation = state switch
         {
@@ -17,7 +19,9 @@ static class Portals
             _ => default, // other known: 0x04000800 = CW arrows end, 0x10002000 = CCW arrows end, 0x00100020 = arrows disappear, 0x00040008 = disappear
         };
         if (rotation == default)
+        {
             return null;
+        }
 
         return actor.Position + _portalLength * (actor.Rotation + rotation.Degrees()).ToDirection();
     }
@@ -36,11 +40,23 @@ class PortalsAOE(BossModule module, uint aid, uint movedOID, double activationDe
     {
         var dest = Portals.DestinationForEAnim(actor, state);
         if (dest == null)
+        {
             return;
+        }
 
-        var movedActor = _movedActors.FirstOrDefault(a => a.Position.AlmostEqual(actor.Position, 1f));
+        Actor? movedActor = null;
+        foreach (var a in _movedActors)
+        {
+            if (a.Position.AlmostEqual(actor.Position, 1f))
+            {
+                movedActor = a;
+                break;
+            }
+        }
         if (movedActor != null)
+        {
             _aoes.Add(new(_shape, dest.Value, movedActor.Rotation, WorldState.FutureTime(_activationDelay)));
+        }
     }
 }
 
@@ -98,12 +114,17 @@ sealed class PortalsWave(BossModule module) : BossComponent(module)
 
         var dest = Portals.DestinationForEAnim(actor, state);
         if (dest == null || !Arena.InBounds(dest.Value))
+        {
             return;
+        }
 
         var n = actor.Position;
         var s = dest.Value;
         if (n.Z > s.Z)
+        {
             Utils.Swap(ref n, ref s);
+        }
+
         _portals.Add((n, s));
     }
 }

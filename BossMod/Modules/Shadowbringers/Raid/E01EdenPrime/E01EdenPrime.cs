@@ -32,7 +32,7 @@ public enum AID : uint
     ParadiseLost = 15776, // 233C->location, 3.0s cast, range 6 circle
     FragorMaximus = 15780, // Boss->self, 5.0s cast, range 60 circle
     ParadisalDive = 15785, // 249A->self, 5.0s cast, range 60 circle
-    ManaSlice = 15782, // 249A->self, no cast, range 6+R ?-degree cone - todo: figure out how to telegraph this.
+    ManaSlice = 15782, // 249A->self, no cast, range 6+R ?-degree cone
     ManaBurst = 15783, // 249A->self, 4.0s cast, range 60 circle
     PrimevalStasis = 15930, // 249D->location, no cast, range 80 circle
     EternalBreath = 15781, // 233C->location, no cast, range 60 circle - unmitigable cutscene
@@ -163,5 +163,5 @@ sealed class E01EdenPrimeStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "AndMyAxe (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 653, NameID = 8345)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "AndMyAxe (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 653, NameID = 8345)]
 public sealed class E01EdenPrime(WorldState ws, Actor primary) : BossModule(ws, primary, new(100, 100), new ArenaBoundsSquare(19.5f)); //death wall at ~20

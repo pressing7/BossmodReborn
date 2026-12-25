@@ -63,13 +63,15 @@ sealed class Coherence(BossModule module) : Components.CastCounter(module, (uint
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         if (_rayTarget != null)
+        {
             _rayShape.Draw(Arena, Module.PrimaryActor.Position, _rayDirection);
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         // TODO: i'm not sure what are the exact mechanics - flare is probably distance-based, and ray is probably shared damage cast at closest target?..
-        var head = Module.Enemies((uint)OID.CataractHead).FirstOrDefault();
+        var head = Module.Enemies((uint)OID.CataractHead) is [var h, ..] ? h : null;
         foreach ((var i, var player) in Raid.WithSlot(false, true, true))
         {
             if (head?.Tether.Target == player.InstanceID)
@@ -93,6 +95,8 @@ sealed class Coherence(BossModule module) : Components.CastCounter(module, (uint
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID == (uint)TetherID.Coherence)
+        {
             _tetherTarget = WorldState.Actors.Find(tether.Target);
+        }
     }
 }

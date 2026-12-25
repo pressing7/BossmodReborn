@@ -28,7 +28,7 @@ public enum AID : uint
     BeloneCoils = 27101, // Boss->self, 4.0s cast, single-target
     AcidMekhane = 27192, // Helper->players, 5.0s cast, range 5 circle spread
     LavaMekhane = 27193, // Helper->players, 5.0s cast, range 6 circle, not seen yet
-    WellMekhane = 27194, // Helper->self, 1.0s cast, range 60 circle, knockback 13 from center
+    WellMekhane = 27194, // Helper->self, 1.0s cast, range 60 circle, knockback 15 from center
     LevinstrikeMekhane = 27195, // Helper->self, 2.0s cast, range 60 circle, damage falls off with distance from center
     AcidPinax = 27196, // Helper->self, 9.0s cast, single-target, quadrant
     LavaPinax = 27197, // Helper->self, 9.0s cast, single-target, quadrant, not seen yet
@@ -53,7 +53,7 @@ public enum AID : uint
     SoutherlyShiftCloak = 28079, // Boss->self, 7.0s cast, single-target
     EasterlyShiftCloak = 28080, // Boss->self, 7.0s cast, single-target
     WesterlyShiftCloak = 28081, // Boss->self, 7.0s cast, single-target
-    ShiftingStrikeCloak = 28082, // Helper->self, 8.7s cast, range 60 circle, knockback
+    ShiftingStrikeCloak = 28082, // Helper->self, 8.7s cast, range 60 circle, knockback 25
 }
 
 public enum SID : uint
@@ -80,7 +80,22 @@ sealed class Bloodrake(BossModule module) : Components.RaidwideCast(module, (uin
 sealed class Decollation(BossModule module) : Components.RaidwideCast(module, (uint)AID.Decollation);
 sealed class HellSkewer(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HellSkewer, new AOEShapeRect(60, 3));
 sealed class ShiftingStrikeSword(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ShiftingStrikeSword, new AOEShapeCone(60, 60.Degrees()));
-sealed class ShiftingStrikeCloak(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.ShiftingStrikeCloak, 23);
+sealed class ShiftingStrikeCloak(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.ShiftingStrikeCloak, 25f)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (Casters.Count == 0)
+        {
+            return;
+        }
+        ref readonly var c = ref Casters.Ref(0);
+        var act = c.Activation;
+        if (!IsImmune(slot, act))
+        {
+            hints.AddForbiddenZone(new SDKnockbackInAABBSquareAwayFromOrigin(Arena.Center, c.Origin, 25f, 19f), act);
+        }
+    }
+}
 sealed class ShiftDirection(BossModule module) : BossComponent(module)
 {
     private string? _hint;
@@ -88,7 +103,9 @@ sealed class ShiftDirection(BossModule module) : BossComponent(module)
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_hint != null)
+        {
             hints.Add(_hint);
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -106,13 +123,17 @@ sealed class ShiftDirection(BossModule module) : BossComponent(module)
             _ => null
         };
         if (hint != null)
+        {
             _hint = hint;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.ShiftingStrikeSword or (uint)AID.ShiftingStrikeCloak)
+        {
             _hint = null;
+        }
     }
 }
 
@@ -129,15 +150,22 @@ sealed class PinaxTileCenters(BossModule module) : Components.GenericAOEs(module
     {
         _aoesBuffer.Clear();
         for (var i = 0; i < _placed.Length; ++i)
+        {
             if (_placed[i])
+            {
                 _aoesBuffer.Add(new(Shape, TileCenter(i)));
+            }
+        }
+
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
 
     public override void OnMapEffect(byte index, uint state)
     {
         if (index is >= 5 and <= 20 && state is 0x00020001 or 0x02000001 or 0x08000004)
+        {
             _placed[(index - 5) & 3] = state == 0x00020001;
+        }
     }
 
     private WPos TileCenter(int corner) => Module.Center + 10 * corner switch
@@ -158,7 +186,10 @@ sealed class LevinstrikeMekhane(BossModule module) : Components.GenericAOEs(modu
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
         if (_aoe is not AOEInstance aoe)
+        {
             return [];
+        }
+
         _aoeBuffer[0] = aoe;
         return _aoeBuffer;
     }
@@ -166,13 +197,17 @@ sealed class LevinstrikeMekhane(BossModule module) : Components.GenericAOEs(modu
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.LevinstrikePinax)
+        {
             _aoe = new(Shape, Module.Center, default, Module.CastFinishAt(spell));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.LevinstrikeMekhane)
+        {
             _aoe = null;
+        }
     }
 }
 
@@ -185,20 +220,35 @@ sealed class WellMekhane(BossModule module) : Components.GenericKnockback(module
     {
         _kbBuffer.Clear();
         if (_activation != default)
-            _kbBuffer.Add(new(Module.Center, 13, _activation));
+        {
+            _kbBuffer.Add(new(Module.Center, 15f, _activation));
+        }
+
         return CollectionsMarshal.AsSpan(_kbBuffer);
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_activation != default && !IsImmune(slot, _activation))
+        {
+            hints.AddForbiddenZone(new SDKnockbackInAABBSquareAwayFromOrigin(Arena.Center, Arena.Center, 15f, 19f), _activation);
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.WellPinax)
+        {
             _activation = Module.CastFinishAt(spell);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.WellMekhane)
+        {
             _activation = default;
+        }
     }
 }
 
@@ -214,7 +264,9 @@ sealed class BeloneCoils(BossModule module) : Components.GenericTowers(module)
             _ => null
         };
         if (banned != null)
+        {
             Towers.Add(new(caster.Position, 4, 1, 8, Raid.WithSlot().WhereActor(banned).Mask(), Module.CastFinishAt(spell)));
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
@@ -247,7 +299,9 @@ sealed class BeloneBursts(BossModule module) : BossComponent(module)
             {
                 var o = _orbs[i];
                 if (!o.IsDead && _orbRoles.TryGetValue(o.InstanceID, out var role))
+                {
                     _liveOrbs.Add((o, role));
+                }
             }
             return _liveOrbs;
         }
@@ -256,28 +310,46 @@ sealed class BeloneBursts(BossModule module) : BossComponent(module)
     private bool InWrongOrb(int slot, Actor actor)
     {
         foreach (var o in LiveOrbs)
+        {
             if (Lethal(slot, actor, o.role) && o.orb.Position.InCircle(actor.Position, PopRadius))
+            {
                 return true;
+            }
+        }
+
         return false;
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_orbRoles.Count == 0)
+        {
             return;
+        }
+
         if (InWrongOrb(slot, actor))
+        {
             hints.Add("GTFO from wrong orb!");
+        }
         else if (_ruin[slot] < 2)
+        {
             hints.Add("Intercept an orb of another role", false);
+        }
         else
+        {
             hints.Add("Avoid orbs", false);
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         foreach (var (orb, role) in LiveOrbs)
+        {
             if (Lethal(slot, actor, role))
+            {
                 hints.AddForbiddenZone(new SDCircle(orb.Position, PopRadius + 1));
+            }
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -288,7 +360,9 @@ sealed class BeloneBursts(BossModule module) : BossComponent(module)
             Arena.Actor(orb, lethal ? Colors.Enemy : Colors.Object, true);
             Arena.ZoneCircleOutline(orb.Position, PopRadius, lethal ? Colors.Danger : Colors.Safe);
             if (WorldState.Actors.Find(orb.Tether.Target) is var target && target != null)
+            {
                 Arena.AddLine(orb.Position, target.Position, Colors.Danger);
+            }
         }
     }
 
@@ -306,7 +380,10 @@ sealed class BeloneBursts(BossModule module) : BossComponent(module)
                 break;
             case (uint)SID.ThriceComeRuin:
                 if (Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0)
+                {
                     _ruin[slot] = status.Extra;
+                }
+
                 break;
         }
     }
@@ -314,13 +391,17 @@ sealed class BeloneBursts(BossModule module) : BossComponent(module)
     public override void OnStatusLose(Actor actor, ref ActorStatus status)
     {
         if (status.ID == (uint)SID.ThriceComeRuin && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0)
+        {
             _ruin[slot] = 0;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.BurstOrbTank or (uint)AID.BurstOrbHealer or (uint)AID.BurstOrbDPS)
+        {
             _orbRoles.Remove(caster.InstanceID);
+        }
     }
 }
 
@@ -346,5 +427,5 @@ sealed class P4NHesperosStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Nonu (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 800, NameID = 10742)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Nonu (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 800, NameID = 10742)]
 public sealed class P4NHesperos(WorldState ws, Actor primary) : BossModule(ws, primary, new(100, 100), new ArenaBoundsSquare(20));

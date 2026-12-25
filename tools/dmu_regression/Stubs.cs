@@ -2,6 +2,11 @@
 namespace BossMod
 {
     public enum Role { None, Tank, Healer, Melee, Ranged }
+    public class ConfigNode { public virtual bool IsFieldEnabled(string name) => true; }
+    public class GroupAssignmentUnique { public int[] Assignments = []; }
+    public enum Waymark { A, B, C, D, N1 }
+    public class WaymarkState { public System.Numerics.Vector3? GetFieldMark(int mark) => null; }
+    public class TextHints { public void Add(string message,bool warning=true) {} }
     public class Actor(ulong id = 0, uint oid = 0, WPos position = default)
     {
         public ulong InstanceID = id;
@@ -28,8 +33,16 @@ namespace BossMod
         public int[] SlotsPerAssignment(PartyState raid) => [0,1,2,3,4,5,6,7];
     }
     public static class Service { public static Configuration Config = new(); }
-    public class Configuration { public T Get<T>() where T:new()=>new(); }
-    public static class Utils { public static T[] MakeArray<T>(int n, T initial) => Enumerable.Repeat(initial,n).ToArray(); }
+    public class Configuration
+    {
+        private static class Entry<T> where T:new() { internal static readonly T Value = new(); }
+        public T Get<T>() where T:new() => Entry<T>.Value;
+    }
+    public static class Utils
+    {
+        public static T[] GenArray<T>(int n,Func<T> generate) => Enumerable.Range(0,n).Select(_ => generate()).ToArray();
+        public static T[] MakeArray<T>(int n, T initial) => Enumerable.Repeat(initial,n).ToArray();
+    }
     public static class Colors { public const uint Safe=1,Danger=2; }
     public class Arena
     {
@@ -42,6 +55,8 @@ namespace BossMod
         public Arena Arena = new();
         public WPos Center => Arena.Center;
         public PartyState Raid = new();
+        public readonly WaymarkState Waymarks = new();
+        public DateTime FutureTime(double seconds) => Now.AddSeconds(seconds);
         public DateTime Now = new(2026,12,1);
         public T? FindComponent<T>() where T:class => null;
         public DateTime CastFinishAt(ActorCastInfo spell)=>Now.AddSeconds(spell.RemainingTime);
@@ -49,6 +64,8 @@ namespace BossMod
     public class BossComponent(BossModule module)
     {
         protected BossModule Module = module;
+        protected BossModule WorldState => Module;
+        public virtual void AddHints(int slot,Actor actor,TextHints hints){}
         protected Arena Arena => Module.Arena;
         protected PartyState Raid => Module.Raid;
         public virtual void OnActorCreated(Actor actor){}
@@ -67,9 +84,9 @@ namespace BossMod.Components
     public class GenericAOEs(BossModule module,uint aid=0):BossComponent(module)
     {
         public int NumCasts;
-        public struct AOEInstance(AOEShapeCircle shape,WPos origin,DateTime activation=default,ulong actorID=0)
+        public struct AOEInstance(AOEShapeCircle shape,WPos origin,Angle rotation=default,DateTime activation=default,ulong actorID=0)
         {
-            public AOEShapeCircle Shape=shape; public WPos Origin=origin; public uint Color; public bool Risky; public ulong ActorID=actorID;
+            public DateTime Activation=activation; public AOEShapeCircle Shape=shape; public WPos Origin=origin; public uint Color; public bool Risky; public ulong ActorID=actorID;
             public bool Check(WPos position)=>Shape.Check(position,Origin);
         }
         public virtual ReadOnlySpan<AOEInstance> ActiveAOEs(int slot,Actor actor)=>[];
@@ -77,14 +94,15 @@ namespace BossMod.Components
     public class GenericTowers(BossModule module):BossComponent(module)
     {
         public int NumCasts;
-        public struct Tower(WPos position,float radius,int min,int max,BitMask forbiddenSoakers=default,ulong actorID=0)
-        {public WPos Position=position;public BitMask ForbiddenSoakers=forbiddenSoakers;public ulong ActorID=actorID;}
+        public struct Tower(WPos position,float radius,int min,int max,BitMask forbiddenSoakers=default,DateTime activation=default,ulong actorID=0)
+        {public DateTime Activation=activation;public WPos Position=position;public BitMask ForbiddenSoakers=forbiddenSoakers;public ulong ActorID=actorID;}
         public List<Tower> Towers=[];
     }
 }
 namespace BossMod.Dawntrail.Ultimate.DMU
 {
-    public class DMU:BossModule {}
+    public class DMU:BossModule { public Actor BossP2() => new(); }
+    class P5ForsakenGround(BossModule module): Components.GenericAOEs(module) {}
     class FellForces {public bool active;public int NumCasts; public int expectedCasts=9;}
     static class DMUShapes { public static AOEShapeCircle Circle8=new(8); }
 }

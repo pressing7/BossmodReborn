@@ -33,8 +33,12 @@ sealed class AccursedEdge : Components.GenericBaitAway
         _clearout = module.FindComponent<Clearout>();
         var baits = module.FindComponent<IaiGiriBait>();
         if (baits != null)
+        {
             foreach (var i in baits.Instances)
+            {
                 ForbiddenPlayers.Set(Raid.FindSlot(i.Target?.InstanceID ?? 0));
+            }
+        }
     }
 
     public override void Update()
@@ -42,16 +46,24 @@ sealed class AccursedEdge : Components.GenericBaitAway
         CurrentBaits.Clear();
         if (_curMechanic != Mechanic.None)
         {
-            var players = Raid.WithoutSlot(false, true, true).SortedByRange(Module.PrimaryActor.Position).ToList();
-            foreach (var p in _curMechanic == Mechanic.Far ? players.TakeLast(2) : players.Take(2))
-                CurrentBaits.Add(new(Module.PrimaryActor, p, _shape));
+            List<Actor> players = [];
+            Raid.WithoutSlot(false, true, true).SortedByRange(Module.PrimaryActor.Position, players);
+            var count = players.Count;
+            var start = _curMechanic == Mechanic.Far ? Math.Max(0, count - 2) : 0;
+            var end = Math.Min(count, start + 2);
+            for (var i = start; i < end; ++i)
+            {
+                CurrentBaits.Add(new(Module.PrimaryActor, players[i], _shape));
+            }
         }
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_curMechanic != Mechanic.None)
+        {
             hints.Add($"Untethered bait: {_curMechanic}");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -98,7 +110,9 @@ sealed class AccursedEdge : Components.GenericBaitAway
             _ => Mechanic.None
         };
         if (mechanic != Mechanic.None)
+        {
             _curMechanic = mechanic;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)

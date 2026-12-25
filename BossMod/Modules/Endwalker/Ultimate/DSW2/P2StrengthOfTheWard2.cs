@@ -10,6 +10,7 @@ sealed class P2StrengthOfTheWard2SpreadStack : Components.UniformStackSpread
     private readonly Actor? _leftCharge;
     private readonly Actor? _rightCharge;
     private readonly Angle _dirToStackPos;
+    private DateTime _rageActivation;
 
     public P2StrengthOfTheWard2SpreadStack(DSW2 module) : base(module, 8f, 24f, 5)
     {
@@ -31,7 +32,9 @@ sealed class P2StrengthOfTheWard2SpreadStack : Components.UniformStackSpread
     public override void AddMovementHints(int slot, Actor actor, MovementHints movementHints)
     {
         foreach (var safespot in EnumSafeSpots(actor))
+        {
             movementHints.Add(actor.Position, safespot, Colors.Safe);
+        }
     }
 
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor) => PlayerPriority.Normal;
@@ -40,7 +43,35 @@ sealed class P2StrengthOfTheWard2SpreadStack : Components.UniformStackSpread
     {
         base.DrawArenaForeground(pcSlot, pc);
         foreach (var safespot in EnumSafeSpots(pc))
+        {
             Arena.ZoneCircleOutline(safespot, 1f, Colors.Safe);
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        if (!RageDone && _rageActivation != default)
+        {
+            BitMask stackers = default;
+            foreach (var (i, p) in Raid.WithSlot(false, true, true))
+            {
+                if (p.Role != Role.Tank && !IsSpreadTarget(p))
+                {
+                    stackers.Set(i);
+                }
+            }
+
+            hints.AddPredictedDamage(stackers, _rageActivation, AIHints.PredictedDamageType.Shared);
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.DragonsRage)
+        {
+            _rageActivation = Module.CastFinishAt(spell, 1.4d);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -61,7 +92,9 @@ sealed class P2StrengthOfTheWard2SpreadStack : Components.UniformStackSpread
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.SkywardLeapP2)
-            AddSpread(actor);
+        {
+            AddSpread(actor, WorldState.FutureTime(9.2d));
+        }
     }
 
     private WPos[] EnumSafeSpots(Actor player)
@@ -105,27 +138,73 @@ sealed class P2StrengthOfTheWard2Charges(DSW2 module) : Components.CastCounter(m
 {
     private readonly List<Actor> _chargeSources = [module.SerAdelphel!, module.SerJanlenoux!];
 
+    private DateTime _activation;
+
     private const float _chargeHalfWidth = 4f;
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (NumCasts > 0)
+        {
             return;
+        }
 
         var tetherSource = _chargeSources.Find(s => s.Tether.Target == actor.InstanceID);
         if (actor.Role == Role.Tank)
         {
             if (tetherSource == null)
+            {
                 hints.Add("Grab tether!");
+            }
             else if (ChargeHitsNonTanks(tetherSource, actor))
+            {
                 hints.Add("Move away from raid!");
+            }
         }
         else
         {
             if (tetherSource != null)
+            {
                 hints.Add("Pass tether!");
+            }
             else if (IsInChargeAOE(actor))
+            {
                 hints.Add("GTFO from tanks!");
+            }
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_activation == default)
+        {
+            return;
+        }
+
+        BitMask targets = default;
+        foreach (var source in _chargeSources)
+        {
+            if (WorldState.Actors.Find(source.Tether.Target) is { } target)
+            {
+                targets.Set(Raid.FindSlot(target.InstanceID));
+                if (target != actor)
+                {
+                    hints.AddForbiddenZone(new SDRect(source.Position, target.Position, _chargeHalfWidth), _activation);
+                }
+            }
+        }
+
+        if (targets.Any())
+        {
+            hints.AddPredictedDamage(targets, _activation, AIHints.PredictedDamageType.Tankbuster);
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.DragonsRage)
+        {
+            _activation = Module.CastFinishAt(spell, 1.3d);
         }
     }
 
@@ -149,7 +228,9 @@ sealed class P2StrengthOfTheWard2Charges(DSW2 module) : Components.CastCounter(m
             Arena.Actor(source, Colors.Enemy, true);
             var target = WorldState.Actors.Find(source.Tether.Target);
             if (target != null)
+            {
                 Arena.AddLine(source.Position, target.Position);
+            }
         }
     }
 
@@ -167,7 +248,16 @@ sealed class P2StrengthOfTheWard2Charges(DSW2 module) : Components.CastCounter(m
         var dir = target.Position - source.Position;
         var len = dir.Length();
         dir /= len;
-        return Raid.WithoutSlot(false, true, true).Any(p => p.Role != Role.Tank && p.Position.InRect(source.Position, dir, len, default, _chargeHalfWidth));
+        var party = Raid.WithoutSlot(false, true, true);
+        for (var i = 0; i < party.Length; ++i)
+        {
+            var p = party[i];
+            if (p.Role != Role.Tank && p.Position.InRect(source.Position, dir, len, default, _chargeHalfWidth))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private bool IsInChargeAOE(Actor player)
@@ -176,7 +266,9 @@ sealed class P2StrengthOfTheWard2Charges(DSW2 module) : Components.CastCounter(m
         {
             var target = WorldState.Actors.Find(source.Tether.Target);
             if (target != null && player.Position.InRect(source.Position, target.Position - source.Position, _chargeHalfWidth))
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -189,6 +281,8 @@ sealed class P2StrengthOfTheWard2Towers(BossModule module) : Components.CastTowe
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
-            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: Raid.WithSlot(true, true, true).WhereActor(p => p.Role == Role.Tank).Mask()));
+        {
+            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: Raid.WithSlot(true, true, true).WhereActor(p => p.Role == Role.Tank).Mask(), activation: Module.CastFinishAt(spell), actorID: caster.InstanceID));
+        }
     }
 }

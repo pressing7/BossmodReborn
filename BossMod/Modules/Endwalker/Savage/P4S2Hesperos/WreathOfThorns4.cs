@@ -46,7 +46,9 @@ sealed class WreathOfThorns4(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (!ReadyToBreak)
+        {
             return;
+        }
 
         if (_doneTowers < 4)
         {
@@ -95,17 +97,32 @@ sealed class WreathOfThorns4(BossModule module) : BossComponent(module)
         if (_darkOrder != null && _activeTethers > 0)
         {
             var skip = 4 - Math.Min(_activeTethers, 4);
-            hints.Add($"Dark order: {string.Join(" -> ", _darkOrder.Skip(skip).Select(src => WorldState.Actors.Find(src.Tether.Target)?.Name ?? "???"))}");
+            var sb = new StringBuilder();
+            for (var i = skip; i < _darkOrder.Count; ++i)
+            {
+                if (i > skip)
+                {
+                    sb.Append(" -> ");
+                }
+
+                sb.Append(WorldState.Actors.Find(_darkOrder[i].Tether.Target)?.Name ?? "???");
+            }
+            hints.Add($"Dark order: {sb}");
         }
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         if (_doneTowers < 4)
+        {
             return;
+        }
+
         var nextAOE = NextAOE();
         if (nextAOE != null)
+        {
             Arena.ZoneCircle(nextAOE.Position, P4S2.WreathAOERadius, Colors.AOE);
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -125,7 +142,9 @@ sealed class WreathOfThorns4(BossModule module) : BossComponent(module)
         // tether
         var pcTetherSource = _playerTetherSource[pcSlot];
         if (pcTetherSource == null)
+        {
             return; // pc is not tethered anymore, nothing to draw...
+        }
 
         var pcIcon = _playerIcons[pcSlot];
         Arena.AddLine(pc.Position, pcTetherSource.Position, pcIcon == (uint)IconID.AkanthaiWater ? Colors.Other8 : Colors.Vulnerable);
@@ -186,21 +205,31 @@ sealed class WreathOfThorns4(BossModule module) : BossComponent(module)
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.AkanthaiExplodeTower)
+        {
             ++_doneTowers;
+        }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         var slot = Raid.FindSlot(actor.InstanceID);
         if (slot >= 0)
+        {
             _playerIcons[slot] = iconID;
+        }
     }
 
     private void AddAOETargetToOrder(List<Actor> order, Predicate<WPos> sourcePred)
     {
-        var source = _playerTetherSource.Zip(_playerIcons).FirstOrDefault(si => si.Second == (uint)IconID.AkanthaiDark && si.First != null && sourcePred(si.First.Position)).First;
-        if (source != null)
-            order.Add(source);
+        for (var i = 0; i < _playerTetherSource.Length; ++i)
+        {
+            var source = _playerTetherSource[i];
+            if (_playerIcons[i] == (uint)IconID.AkanthaiDark && source != null && sourcePred(source.Position))
+            {
+                order.Add(source);
+                return;
+            }
+        }
     }
 
     private WPos RotateCW(WPos pos, Angle angle, float radius)
@@ -224,7 +253,9 @@ sealed class WreathOfThorns4(BossModule module) : BossComponent(module)
         {
             var x = _playerTetherSource[i];
             if (x != null && x.Position.InCircle(pos, 4f))
+            {
                 return x;
+            }
         }
         return null;
     }

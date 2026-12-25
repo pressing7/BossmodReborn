@@ -44,7 +44,7 @@ public enum OID : uint
 
 public enum SID : uint
 {
-    BlazeSpikes = 4579,
+    BlazeSpikes = 4579, // Elemental spikes are dealing fire damage to attackers.
 }
 
 public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
@@ -61,7 +61,10 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
                 if (v.OID == 0x1EBE27 && v.IsTargetable)
                 {
                     if (player.DistanceToPoint(v.Position) < interactDist)
+                    {
                         hints.InteractWithTarget = v;
+                    }
+
                     break;
                 }
             }
@@ -70,10 +73,14 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
         foreach (var tar in World.Actors)
         {
             if (tar.OID != (uint)OID.TraverseTroubadour || tar.IsDead)
+            {
                 continue;
+            }
             // turtles do 60k autos that apply vuln, but are much slower than the player
             if (tar.TargetID == player.InstanceID && (tar.CastInfo == null || tar.CastInfo.RemainingTime < 1f))
+            {
                 hints.AddForbiddenZone(new SDCircle(tar.Position, tar.HitboxRadius + 5.5f));
+            }
 
             // TODO: add a separate forbidden zone for sight cone if turtle is out of combat
         }
@@ -83,7 +90,6 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
     {
         // TODO:
         // crystalline stingers (LOS, maybe stun?, 61-70)
-        // hail of heels -> multiple frontal cones
         // Passions' Heat -> targeted AOE (with marker) and applies pyretic
 
         // does Tail Drive have a cast bar
@@ -162,7 +168,9 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
                 {
                     --Voidzones.Ref(vz).Counter;
                     if (Voidzones[vz].Counter <= 0)
+                    {
                         Voidzones.RemoveAt(vz);
+                    }
                 }
                 break;
 
@@ -174,7 +182,9 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
                 for (var i = Voidzones.Count - 1; i >= 0; --i)
                 {
                     if (Voidzones[i].Source == actor)
+                    {
                         Voidzones.RemoveAt(i);
+                    }
                 }
                 break;
         }
@@ -198,7 +208,9 @@ public abstract class PTFloorModule(WorldState ws) : AutoClear(ws, 100)
                 for (var i = Spikes.Count - 1; i >= 0; --i)
                 {
                     if (Spikes[i].Actor == actor)
+                    {
                         Spikes.RemoveAt(i);
+                    }
                 }
                 break;
         }

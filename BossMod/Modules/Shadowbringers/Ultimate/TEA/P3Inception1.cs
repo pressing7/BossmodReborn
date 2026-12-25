@@ -12,21 +12,39 @@ sealed class P3Inception1(BossModule module) : Components.CastCounter(module, (u
     private const float _crystalRadius = 5f;
     private const float _sphereRadius = 6f;
 
+    private bool AnyNearby(Actor actor, float radius, bool tethered)
+    {
+        foreach (var (s, p) in Raid.WithSlot(true, true, true))
+        {
+            if (p != actor && _tetherSources[s] != null == tethered && p.Position.InCircle(actor.Position, radius))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (!AllSpheresSpawned)
+        {
             return;
+        }
 
         var sphere = _tetherSources[slot];
         if (sphere != null)
         {
-            if (!sphere.IsDead && Raid.WithSlot(true, true, true).WhereSlot(s => _tetherSources[s] != null).InRadiusExcluding(actor, _sphereRadius * 2f).Any())
+            if (!sphere.IsDead && AnyNearby(actor, _sphereRadius * 2f, true))
+            {
                 hints.Add("GTFO from other tethers!");
+            }
         }
         else if (!CrystalsDone)
         {
-            if (Raid.WithSlot(true, true, true).WhereSlot(s => _tetherSources[s] == null).InRadiusExcluding(actor, _crystalRadius * 2f).Any())
+            if (AnyNearby(actor, _crystalRadius * 2f, false))
+            {
                 hints.Add("GTFO from other crystals!");
+            }
         }
     }
 
@@ -34,7 +52,6 @@ sealed class P3Inception1(BossModule module) : Components.CastCounter(module, (u
     {
         if (hints.FindEnemy(((TEA)Module).TrueHeart()) is AIHints.Enemy heart)
         {
-            heart.ForbidDOTs = true;
             // hitting heart advances combo
             heart.Priority = AIHints.Enemy.PriorityPointless;
         }
@@ -43,7 +60,9 @@ sealed class P3Inception1(BossModule module) : Components.CastCounter(module, (u
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (!AllSpheresSpawned)
+        {
             return;
+        }
 
         foreach (var (slot, player) in Raid.WithSlot(true, true, true))
         {
@@ -89,10 +108,14 @@ sealed class P3Inception1(BossModule module) : Components.CastCounter(module, (u
             _plasmaspheres.Add(source);
             var slot = Raid.FindSlot(tether.Target);
             if (slot >= 0)
+            {
                 _tetherSources[slot] = source;
+            }
 
             if (AllSpheresSpawned)
+            {
                 InitAssignments();
+            }
         }
     }
 
@@ -114,7 +137,10 @@ sealed class P3Inception1(BossModule module) : Components.CastCounter(module, (u
 
                 var spotDir = alexNorth ? (sphereNorth ? 90f.Degrees() : 135f.Degrees()) : (sphereNorth ? 45f.Degrees() : 90f.Degrees());
                 if (!sphereWest)
+                {
                     spotDir = -spotDir;
+                }
+
                 _assignedPositions[slot] = Arena.Center + 18f * spotDir.ToDirection();
             }
             else

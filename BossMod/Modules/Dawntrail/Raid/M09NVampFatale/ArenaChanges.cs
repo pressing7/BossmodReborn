@@ -1,6 +1,4 @@
-﻿//TODO: Account for Dead Wake's shortening arena.
-
-namespace BossMod.Dawntrail.Raid.M09NVampFatale;
+﻿namespace BossMod.Dawntrail.Raid.M09NVampFatale;
 
 sealed class ArenaChanges(BossModule module) : Components.GenericAOEs(module)
 {
@@ -15,7 +13,7 @@ sealed class ArenaChanges(BossModule module) : Components.GenericAOEs(module)
     {
         if (spell.Action.ID == (uint)AID.SadisticScreech)
         {
-            _aoe = [new(rect, left, default, WorldState.FutureTime(7d)), new(rect, right, default, WorldState.FutureTime(7d))];
+            _aoe = [new(rect, left, default, WorldState.FutureTime(5.8d)), new(rect, right, default, WorldState.FutureTime(5.8d))];
         }
     }
 

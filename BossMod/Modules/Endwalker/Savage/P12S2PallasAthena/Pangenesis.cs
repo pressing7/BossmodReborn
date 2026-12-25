@@ -91,7 +91,7 @@ sealed class Pangenesis(BossModule module) : Components.GenericTowers(module)
                 forbiddenMask[i] = forbidden;
             }
 
-            Towers.Add(new(caster.Position, 3, 2, 2, forbiddenMask));
+            Towers.Add(new(caster.Position, 3, 2, 2, forbiddenMask, Module.CastFinishAt(spell)));
             _towerColors.Add(towerColor);
         }
     }
@@ -141,7 +141,9 @@ sealed class FactorIn(BossModule module) : Components.GenericBaitAway(module, (u
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         if (status.ID == (uint)SID.CriticalFactor)
+        {
             ForbiddenPlayers.Set(Raid.FindSlot(actor.InstanceID));
+        }
     }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
@@ -166,7 +168,11 @@ sealed class FactorIn(BossModule module) : Components.GenericBaitAway(module, (u
     {
         CurrentBaits.Clear();
         foreach (var s in _slimes)
+        {
             if (CurrentBaits.FindIndex(b => b.Target == s.target) < 0)
+            {
                 CurrentBaits.Add(new(s.source, s.target, _shape));
+            }
+        }
     }
 }

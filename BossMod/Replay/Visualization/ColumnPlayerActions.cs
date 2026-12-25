@@ -1,6 +1,6 @@
 ﻿using Dalamud.Bindings.ImGui;
 
-namespace BossMod.ReplayVisualization;
+namespace BossMod.Replays.Visualization;
 
 public sealed class ColumnPlayerActions : Timeline.ColumnGroup
 {
@@ -19,6 +19,7 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
     private readonly ColumnGenericHistory _animLocks;
     private readonly CooldownGroup[] _cdGroups = new CooldownGroup[ClientState.NumCooldownGroups];
     private readonly ColumnSeparator _sep;
+    private readonly int _playerLevel;
     private readonly Dictionary<ActionID, (int group, float cd)> _cooldownReductions = [];
 
     public ColumnPlayerActions(Timeline timeline, StateMachineTree tree, List<int> phaseBranches, Replay replay, Replay.Encounter enc, Replay.Participant player, Class playerClass)
@@ -29,6 +30,9 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
         _sep = Add(new ColumnSeparator(timeline));
         GetCooldownColumn(ActionDefinitions.GCDGroup, new()).Name = "GCD"; // make sure GCD column always exists and is before any others
         SetupClass(playerClass);
+
+        var memberIndex = enc.PartyMembers.FindIndex(m => m.Item1 == player);
+        _playerLevel = memberIndex >= 0 && enc.PartyMembers[memberIndex].Item3 is var level && level > 0 ? level : int.MaxValue;
 
         var iCast = 0;
         var minTime = enc.Time.Start.AddSeconds(timeline.MinTime);
@@ -190,7 +194,7 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
 
     public void DrawConfig(UITree tree)
     {
-        if (ImGui.Button("Show all"))
+        if (UIMisc.M3Button("Show all"))
         {
             foreach (var col in Columns)
             {
@@ -199,7 +203,7 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Hide all"))
+        if (UIMisc.M3Button("Hide all"))
         {
             foreach (var col in Columns)
             {
@@ -210,7 +214,7 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
         foreach (var col in Columns)
         {
             var visible = col.Width > 0;
-            if (ImGui.Checkbox(col.Name, ref visible))
+            if (UIMisc.Checkbox(col.Name, ref visible))
             {
                 col.Width = visible ? ColumnGenericHistory.DefaultWidth : 0;
             }
@@ -346,9 +350,9 @@ public sealed class ColumnPlayerActions : Timeline.ColumnGroup
             // off cd -> cd
             data.ChargeCooldownEnd = data.Cursor.AddSeconds(actionDef.Cooldown);
             data.ChargesOnCooldown = 1;
-            data.MaxCharges = actionDef.MaxChargesAtCap(); // TODO: at player level
+            data.MaxCharges = actionDef.MaxChargesAtLevel(_playerLevel);
         }
-        else if (data.ChargesOnCooldown < actionDef.MaxChargesAtCap()) // TODO: at player level
+        else if (data.ChargesOnCooldown < actionDef.MaxChargesAtLevel(_playerLevel))
         {
             // just spend new charge
             ++data.ChargesOnCooldown;

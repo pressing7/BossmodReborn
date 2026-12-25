@@ -60,8 +60,9 @@ sealed class UmbraSmash(BossModule module) : Components.Exaflare(module, new AOE
                     {
                         l.Next = origin + l.Advance;
                         l.TimeToMove = 1f;
-                        l.NextExplosion = WorldState.FutureTime(l.TimeToMove);
+                        l.NextExplosion = WorldState.FutureTime(2.3d);
                         --l.ExplosionsLeft;
+                        ++currentVersion;
                     }
                 }
                 break;
@@ -76,7 +77,10 @@ sealed class UmbraSmash(BossModule module) : Components.Exaflare(module, new AOE
                     {
                         AdvanceLine(line, pos);
                         if (line.ExplosionsLeft == 0)
+                        {
                             Lines.RemoveAt(i);
+                        }
+
                         return;
                     }
                 }

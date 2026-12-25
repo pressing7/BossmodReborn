@@ -150,7 +150,9 @@ sealed class FirePuddles(BossModule module) : Components.Voidzone(module, 6f, Ge
         var enemies = module.Enemies((uint)OID.FirePuddle);
         var count = enemies.Count;
         if (count == 0)
+        {
             return [];
+        }
 
         var voidzones = new Actor[count];
         var index = 0;
@@ -158,7 +160,9 @@ sealed class FirePuddles(BossModule module) : Components.Voidzone(module, 6f, Ge
         {
             var z = enemies[i];
             if (z.EventState != 7)
+            {
                 voidzones[index++] = z;
+            }
         }
         return voidzones[..index];
     }
@@ -222,7 +226,7 @@ sealed class SnollPieceTarget(BossModule module) : Components.Adds(module, (uint
         }
 
         // Do we have any fire puddles available? If not just let the player kill them
-        if (!firePuddles.Sources(Module).Any())
+        if (!firePuddles.HasSources())
         {
             foreach (var enemy in enemies)
             {

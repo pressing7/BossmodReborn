@@ -33,7 +33,7 @@ sealed class EngravementOfSouls3Shock(BossModule module) : Components.CastTowers
                 > 110f => ~_cross,
                 _ => ~_towers // TODO: assign specific towers based on priorities?
             };
-            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: forbidden));
+            Towers.Add(new(spell.LocXZ, Radius, forbiddenSoakers: forbidden, activation: Module.CastFinishAt(spell), actorID: caster.InstanceID));
         }
     }
 }
@@ -46,9 +46,13 @@ sealed class EngravementOfSouls3Spread(BossModule module) : Components.UniformSt
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor)
     {
         if (IsSpreadTarget(pc))
+        {
             return _tethers?.States[playerSlot].Tether == _soakers ? PlayerPriority.Danger : PlayerPriority.Irrelevant;
+        }
         else
+        {
             return base.CalcPriority(pcSlot, pc, playerSlot, player, ref customColor);
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
@@ -206,7 +210,9 @@ sealed class EngravementOfSouls3Hints(BossModule module) : BossComponent(module)
     private void AdvanceMechanic(Mechanic next)
     {
         if (_nextMechanic < next)
+        {
             _nextMechanic = next;
+        }
     }
 
     private void SetState(int slot, PlayerState state)
@@ -217,7 +223,10 @@ sealed class EngravementOfSouls3Hints(BossModule module) : BossComponent(module)
             return;
         }
         if (_playerStates[slot] != PlayerState.None)
+        {
             ReportError($"State reassignment: {_playerStates[slot]} -> {state}");
+        }
+
         _playerStates[slot] = state;
     }
 

@@ -8,7 +8,7 @@ public enum OID : uint
     RouletteRing1 = 0x1EC02B, // R0.500, x0 (spawn during fight), EventObj type
     RouletteRing2 = 0x1EC02C, // R0.500, x0 (spawn during fight), EventObj type
     Deathwall = 0x4D91, // R1.000, x1
-    Helper = 0x233C
+    Helper = 0x233C // R0.500, x46, Helper type
 }
 
 public enum AID : uint
@@ -32,7 +32,7 @@ public enum AID : uint
 
     Summon = 49772, // Pallmagia->self, 3.0s cast, single-target
     EsotericInstruction = 49773, // Pallmagia->self, 13.0s cast, single-target
-    EsotericInstructionSwap = 49774, // Pallmagia->self, 13.0s cast, single-target // TODO check if this one is casted they will swap
+    EsotericInstructionSwap = 49774, // Pallmagia->self, 13.0s cast, single-target
     ReversePolarity = 49775, // Pallmagia->self, 5.0s cast, single-target
     BadBreathPallkeeperVisual = 49776, // 4D90->self, no cast, single-target
     BadBreathPallkeeper = 49777, // Helper->self, 3.0s cast, range 50 100-degree cone
@@ -52,6 +52,11 @@ public enum TetherID : uint
 {
     IconTether = 14, // 4D90->Pallmagia
     SwapTether = 207, // 4D90->4D90
+}
+
+public enum SID : uint
+{
+    Unk2056 = 2056, // none->Boss/4D90, extra=0x485/0x486/0x490
 }
 
 sealed class BadBreath(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BadBreath, new AOEShapeCone(50f, 50f.Degrees()));
@@ -75,7 +80,6 @@ sealed class MagicHammer : Components.SimpleAOEs
     }
 }
 
-// TODO add spell timers depending on cast version
 sealed class EsotericInstruction(BossModule module) : Components.GenericAOEs(module)
 {
     private readonly List<AOEInstance> _aoes = [with(4)];

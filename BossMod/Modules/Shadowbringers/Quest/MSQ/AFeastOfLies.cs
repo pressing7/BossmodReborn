@@ -59,7 +59,22 @@ class Electrocution(BossModule module) : Components.SimpleAOEs(module, (uint)AID
     {
         if (Casters.Count == 12)
         {
-            var enemy = hints.PotentialTargets.Where(x => x.Actor.OID == 0x295B).MinBy(e => actor.DistanceToHitbox(e.Actor));
+            AIHints.Enemy? enemy = null;
+            var minDist = float.MaxValue;
+            foreach (var x in hints.PotentialTargets)
+            {
+                if (x.Actor.OID != 0x295B)
+                {
+                    continue;
+                }
+
+                var dist = actor.DistanceToHitbox(x.Actor);
+                if (dist < minDist)
+                {
+                    minDist = dist;
+                    enemy = x;
+                }
+            }
             for (var i = 0; i < hints.PotentialTargets.Count; ++i)
             {
                 var e = hints.PotentialTargets[i];
@@ -97,5 +112,5 @@ class RanjitStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.Quest, GroupID = 69167, NameID = 8374)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.Quest, GroupID = 69167, NameID = 8374)]
 public class Ranjit(WorldState ws, Actor primary) : BossModule(ws, primary, new(0, 18), new ArenaBoundsCircle(15));

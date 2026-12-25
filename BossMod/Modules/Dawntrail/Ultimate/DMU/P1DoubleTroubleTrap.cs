@@ -61,7 +61,7 @@ class DoubleTroubleTrapStacks(BossModule module) : Components.UniformStackSpread
 
         base.DrawArenaForeground(pcSlot, pc);
 
-        if (!dmuConfig.P1DoubleTroubleKnockbackHints || dmuConfig.P1DoubleTrouble == DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
+        if (!dmuConfig.P1DoubleTroubleKnockbackHints || dmuConfig.DoubleTrouble == DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
         {
             return;
         }
@@ -78,7 +78,7 @@ class DoubleTroubleTrapStacks(BossModule module) : Components.UniformStackSpread
 
         base.AddHints(slot, actor, hints);
 
-        if (dmuConfig.P1DoubleTrouble != DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
+        if (dmuConfig.DoubleTrouble != DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
         {
             hints.Add(IsStackTarget(actor) ? "Confetti debuff: stand OUTSIDE to bait KB" : "Helper: stand INSIDE to get knocked across", false);
         }
@@ -91,7 +91,9 @@ class DoubleTroubleTrapStacks(BossModule module) : Components.UniformStackSpread
             return;
         }
 
-        if (dmuConfig.P1DoubleTrouble == DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
+        AddStackPrediction(hints);
+
+        if (dmuConfig.DoubleTrouble == DMUConfig.P1DoubleTroubleStrategy.DoubleTroubleNone)
         {
             return;
         }
@@ -119,6 +121,14 @@ class DoubleTroubleTrapStacks(BossModule module) : Components.UniformStackSpread
         }
 
         hints.AddForbiddenZone(new SDInvertedCircle(safeSpot, PositionAIRadius.PRECISE), activation);
+    }
+
+    protected void AddStackPrediction(AIHints hints)
+    {
+        if (Stacks.Count != 0)
+        {
+            hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), Stacks[0].Activation, AIHints.PredictedDamageType.Shared);
+        }
     }
 
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor)

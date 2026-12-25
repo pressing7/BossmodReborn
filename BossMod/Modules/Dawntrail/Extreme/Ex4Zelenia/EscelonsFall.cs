@@ -4,7 +4,9 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
 {
     public enum Mechanic { None, Near, Far }
     public Mechanic CurMechanic;
+    public int NumWaves;
     private DateTime _activation;
+    private DateTime _lastWave;
     private readonly List<Mechanic> order = [with(4)];
 
     private static readonly AOEShapeCone cone = new(24f, 22.5f.Degrees());
@@ -12,7 +14,9 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
     public override void Update()
     {
         if (CurMechanic == Mechanic.None)
+        {
             return;
+        }
 
         CurrentBaits.Clear();
 
@@ -41,7 +45,9 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
                 var distSelIdx = distances[selIdx].distSq;
                 var isBetter = isNear ? distJSq < distSelIdx : distJSq > distSelIdx;
                 if (isBetter)
+                {
                     selIdx = j;
+                }
             }
 
             if (selIdx != i)
@@ -65,7 +71,9 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
                 sb.Append(ord[i]);
 
                 if (i < count - 1)
+                {
                     sb.Append(" -> ");
+                }
             }
             hints.Add(sb.ToString());
         }
@@ -86,7 +94,9 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
             {
                 order.Add(distance);
                 if (CurMechanic == Mechanic.None)
+                {
                     CurMechanic = distance;
+                }
             }
         }
     }
@@ -96,8 +106,10 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
         if (spell.Action.ID == WatchedAction)
         {
             ++NumCasts;
-            if ((NumCasts & 3) == 0)
+            if (WorldState.CurrentTime > _lastWave.AddSeconds(1d))
             {
+                _lastWave = WorldState.CurrentTime;
+                ++NumWaves;
                 if (order.Count != 0)
                 {
                     order.RemoveAt(0);
@@ -106,7 +118,7 @@ sealed class EscelonsFall(BossModule module) : Components.GenericBaitAway(module
                 CurMechanic = order.Count != 0 ? order[0] : Mechanic.None;
             }
             ForbiddenPlayers.Set(Raid.FindSlot(spell.MainTargetID));
-            _activation = WorldState.FutureTime(3d);
+            _activation = WorldState.FutureTime(3.1d);
         }
     }
 }

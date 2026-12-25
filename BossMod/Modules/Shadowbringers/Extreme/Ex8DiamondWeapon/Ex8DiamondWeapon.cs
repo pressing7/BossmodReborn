@@ -1,6 +1,35 @@
 namespace BossMod.Shadowbringers.Extreme.Ex8DiamondWeapon;
 
 sealed class DiamondRain(BossModule module) : Components.RaidwideCast(module, (uint)AID.DiamondRainVisual, "Raidwide: light parties on separate platforms!");
+sealed class DiamondFlash(BossModule module) : Components.CastCounter(module, (uint)AID.DiamondFlash)
+{
+    private DateTime _purgeActivation;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID is (uint)AID.AdamantPurgeRightDiamondFlash or (uint)AID.AdamantPurgeLeftDiamondFlash)
+        {
+            _purgeActivation = Module.CastFinishAt(spell, 11d);
+        }
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID == (uint)AID.DiamondFlash)
+        {
+            _purgeActivation = default;
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_purgeActivation != default)
+        {
+            hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), _purgeActivation);
+        }
+    }
+}
 sealed class Outrage(BossModule module) : Components.RaidwideCast(module, (uint)AID.Outrage);
 sealed class AuriDoomstead(BossModule module) : Components.BaitAwayCast(module, (uint)AID.AuriDoomstead, new AOEShapeCircle(5f), true, tankbuster: true, damageType: AIHints.PredictedDamageType.Tankbuster);
 sealed class PhotonBurst(BossModule module) : Components.BaitAwayCast(module, (uint)AID.PhotonBurst, new AOEShapeCircle(20f), true, tankbuster: true, damageType: AIHints.PredictedDamageType.Tankbuster);
@@ -16,7 +45,10 @@ sealed class AetherialBullet(BossModule module) : Components.GenericAOEs(module)
     {
         var local = pos - new WPos(pos.X < 100f ? 80f : 120f, 100f);
         if (Math.Abs(local.Z) >= 19f)
+        {
             return (local.Z < 0f ? 0f : 180f).Degrees();
+        }
+
         return (local.X < 0f ? 90f : -90f).Degrees();
     }
 
@@ -33,7 +65,9 @@ sealed class AetherialBullet(BossModule module) : Components.GenericAOEs(module)
                 for (var i = _aoes.Count - 1; i >= 0; --i)
                 {
                     if (_aoes[i].Origin.AlmostEqual(pos, 1f))
+                    {
                         _aoes.RemoveAt(i);
+                    }
                 }
                 _aoes.Add(new(_rect, pos, spell.Rotation, Module.CastFinishAt(spell), actorID: caster.InstanceID));
                 break;
@@ -76,7 +110,10 @@ sealed class AirshipsBane(BossModule module) : Components.SimpleAOEs(module, (ui
     {
         var aoes = base.ActiveAOEs(slot, actor);
         if (aoes.Length == 0 || Module.FindComponent<Teleporters>() is not Teleporters t || !t.CanEscape(slot, actor))
+        {
             return aoes;
+        }
+
         _escape.Clear();
         for (var i = 0; i < aoes.Length; ++i)
         {
@@ -94,10 +131,16 @@ sealed class VerticalCleave(BossModule module) : Components.SimpleKnockbacks(mod
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (Casters.Count == 0)
+        {
             return;
+        }
+
         var kb = Casters[0];
         if (IsImmune(slot, kb.Activation))
+        {
             return;
+        }
+
         var center = new WPos(actor.Position.X < 100f ? 80f : 120f, 100f);
         hints.AddForbiddenZone(new SDKnockbackInAABBRectAwayFromOrigin(center, kb.Origin, Distance, 9.5f, 19.5f), kb.Activation);
     }
@@ -131,14 +174,19 @@ sealed class AuriCyclone(BossModule module) : Components.GenericKnockback(module
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (MustCross(actor))
+        {
             hints.Add(_kbs.Count != 0 ? "Fist on your platform: use the uppercut to launch to the other platform!" : "Fist on your platform: move to the other platform!");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         var kbs = ActiveKnockbacks(slot, actor);
         if (kbs.Length == 0 || IsImmune(slot, kbs[0].Activation))
+        {
             return;
+        }
+
         var side = Side(actor.Position);
         var target = MustCross(actor) ? -side : side;
         hints.AddForbiddenZone(new SDKnockbackInAABBRectAwayFromOrigin(new(100f + 20f * target, 100f), kbs[0].Origin, Distance, 9f, 19f), kbs[0].Activation);
@@ -147,19 +195,25 @@ sealed class AuriCyclone(BossModule module) : Components.GenericKnockback(module
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID is (uint)TetherID.FistSamePlatform or (uint)TetherID.FistOtherPlatform && source.OID is (uint)OID.ArticulatedBitFist or (uint)OID.ArticulatedBit)
+        {
             _fists[tether.Target] = source;
+        }
     }
 
     public override void OnUntethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID is (uint)TetherID.FistSamePlatform or (uint)TetherID.FistOtherPlatform && _fists.TryGetValue(tether.Target, out var fist) && fist == source)
+        {
             _fists.Remove(tether.Target);
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is (uint)AID.AuriCyclone1 or (uint)AID.AuriCyclone2)
+        {
             _kbs.Add(new(spell.LocXZ, Distance, Module.CastFinishAt(spell)));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -195,7 +249,10 @@ sealed class AdamantPurge(BossModule module) : Components.GenericAOEs(module)
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
         if (_aoe.Length == 0 || Module.FindComponent<Teleporters>() is not Teleporters t || !t.CanEscape(slot, actor))
+        {
             return _aoe;
+        }
+
         _escape[0] = _aoe[0];
         _escape[0].Risky = false;
         return _escape;
@@ -204,14 +261,19 @@ sealed class AdamantPurge(BossModule module) : Components.GenericAOEs(module)
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_followUp.Length != 0)
+        {
             hints.Add(_followUp);
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         var id = spell.Action.ID;
         if (id is < (uint)AID.AdamantPurgeRight or > (uint)AID.AdamantPurgeLeftDiamondFlash or > (uint)AID.AdamantPurgeLeftBits and < (uint)AID.AdamantPurgeRightHomingLaser)
+        {
             return;
+        }
+
         var right = (id & 1u) == 0u;
         _aoe = [new(_rect, new WPos(right ? 109f : 91f, 100f), (right ? 90f : -90f).Degrees(), Module.CastFinishAt(spell, 10.9d))];
         _followUp = id switch
@@ -248,7 +310,9 @@ sealed class HomingLaser(BossModule module) : Components.GenericStackSpread(modu
             var activation = Module.CastFinishAt(spell, 14.3d);
             var party = Raid.WithoutSlot();
             for (var i = 0; i < party.Length; ++i)
+            {
                 Spreads.Add(new(party[i], 5f, activation));
+            }
         }
     }
 
@@ -270,11 +334,17 @@ sealed class AuriArtsZigZag(BossModule module) : Components.GenericAOEs(module)
     {
         var count = _aoes.Count;
         if (count == 0)
+        {
             return [];
+        }
+
         var aoes = CollectionsMarshal.AsSpan(_aoes);
         var max = count > 2 ? 2 : count;
         for (var i = 0; i < max; ++i)
+        {
             aoes[i].Color = i == 0 ? Colors.Danger : default;
+        }
+
         return aoes[..max];
     }
 
@@ -287,7 +357,10 @@ sealed class AuriArtsZigZag(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is not ((uint)AID.AuriArtsZigZag or (uint)AID.AuriArtsZigZag2))
+        {
             return;
+        }
+
         _aoes.Clear();
         var center = Arena.Center;
         var start = spell.LocXZ;
@@ -310,7 +383,9 @@ sealed class AuriArtsZigZag(BossModule module) : Components.GenericAOEs(module)
         {
             ++NumCasts;
             if (_aoes.Count != 0)
+            {
                 _aoes.RemoveAt(0);
+            }
         }
     }
 }
@@ -325,7 +400,9 @@ sealed class AuriArtsHang(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.AuriArtsHang)
+        {
             _aoe = [new(_rect, spell.LocXZ, Angle.FromDirection(new WDir(0f, Arena.Center.Z - spell.LocXZ.Z)), Module.CastFinishAt(spell, 1.6d))];
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -349,7 +426,10 @@ sealed class AuriArtsSlam(BossModule module) : Components.GenericAOEs(module)
     {
         var count = _aoes.Count;
         if (count == 0)
+        {
             return [];
+        }
+
         var aoes = CollectionsMarshal.AsSpan(_aoes);
         aoes[0].Color = Colors.Danger;
         return aoes;
@@ -358,10 +438,16 @@ sealed class AuriArtsSlam(BossModule module) : Components.GenericAOEs(module)
     public override void OnMapEffect(byte index, uint state)
     {
         if (state != 0x00020001u || index is < 0x07 or > 0x1C)
+        {
             return;
+        }
+
         var now = WorldState.CurrentTime;
         if (now > _orbTime.AddSeconds(1d))
+        {
             _orbCount = 0;
+        }
+
         _orbTime = now;
         ++_orbCount;
     }
@@ -369,7 +455,10 @@ sealed class AuriArtsSlam(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID != (uint)AID.AuriArtsSlam)
+        {
             return;
+        }
+
         _aoes.Clear();
         var start = spell.LocXZ;
         var dir = (Arena.Center - start).Normalized();
@@ -391,7 +480,10 @@ sealed class AuriArtsSlam(BossModule module) : Components.GenericAOEs(module)
         {
             case (uint)AID.AuriArtsDash:
                 if (_aoes.Count > 1 && _aoes[0].Shape is AOEShapeRect)
+                {
                     _aoes.RemoveAt(0);
+                }
+
                 break;
             case (uint)AID.AuriArtsCircle:
                 ++NumCasts;
@@ -408,7 +500,9 @@ sealed class ArenaChanges(BossModule module) : BossComponent(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.AirshipsBane)
+        {
             _leftRemains = spell.LocXZ.X > 100f;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -435,6 +529,7 @@ sealed class Ex8DiamondWeaponStates : StateMachineBuilder
         TrivialPhase()
             .ActivateOnEnter<ArenaChanges>()
             .ActivateOnEnter<DiamondRain>()
+            .ActivateOnEnter<DiamondFlash>()
             .ActivateOnEnter<Outrage>()
             .ActivateOnEnter<AuriDoomstead>()
             .ActivateOnEnter<PhotonBurst>()
@@ -471,36 +566,53 @@ sealed class ShrapnelEscape(BossModule module) : BossComponent(module)
     public override void Update()
     {
         if (_snapshots.Count == 0)
+        {
             return;
+        }
+
         var expire = WorldState.CurrentTime.AddSeconds(-4.5d);
         List<ulong>? remove = null;
         foreach (var (id, s) in _snapshots)
         {
             if (s.hit < expire)
+            {
                 (remove ??= []).Add(id);
+            }
         }
         if (remove != null)
         {
             for (var i = 0; i < remove.Count; ++i)
+            {
                 _snapshots.Remove(remove[i]);
+            }
         }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_snapshots.ContainsKey(actor.InstanceID))
+        {
             hints.Add("Shrapnel: get as far from the first circle as possible!");
+        }
         else if (_targets.Contains(actor))
+        {
             hints.Add("Shrapnel marker: stand near a safe teleporter, cross after the first circle appears");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (!_snapshots.TryGetValue(actor.InstanceID, out var s))
+        {
             return;
+        }
+
         var onOtherSide = (actor.Position.X < 100f) != (s.pos.X < 100f);
         if (!onOtherSide && actor.FindStatus((uint)SID.SystemLock) == null && Module.FindComponent<Teleporters>() is Teleporters t && t.CanEscape(slot, actor))
+        {
             return;
+        }
+
         var deck = new WPos(actor.Position.X < 100f ? 80f : 120f, 100f);
         var far = 0f;
         for (var i = 0; i < 4; ++i)
@@ -514,13 +626,18 @@ sealed class ShrapnelEscape(BossModule module) : BossComponent(module)
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.DiamondShrapnel && WorldState.Actors.Find(targetID) is Actor t && !_targets.Contains(t))
+        {
             _targets.Add(t);
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID != (uint)AID.DiamondShrapnelFirst || _targets.Count == 0)
+        {
             return;
+        }
+
         var pos = spell.LocXZ;
         var best = 0;
         var bestDist = float.MaxValue;
@@ -551,16 +668,23 @@ sealed class AdamantSphereTowers(BossModule module) : Components.GenericTowers(m
     public override void OnMapEffect(byte index, uint state)
     {
         if (index is < 0x1E or > 0x25)
+        {
             return;
+        }
+
         var pos = Position(index - 0x1E);
         if (state == 0x00020001u)
+        {
             Towers.Add(new(pos, 3f, 1, 1, default, WorldState.FutureTime(10.1d)));
+        }
         else if (state == 0x00080004u)
         {
             for (var i = Towers.Count - 1; i >= 0; --i)
             {
                 if (Towers[i].Position.AlmostEqual(pos, 1f))
+                {
                     Towers.RemoveAt(i);
+                }
             }
         }
     }
@@ -574,7 +698,9 @@ sealed class AdamantSphereTowers(BossModule module) : Components.GenericTowers(m
             for (var i = Towers.Count - 1; i >= 0; --i)
             {
                 if (Towers[i].Position.AlmostEqual(pos, 1f))
+                {
                     Towers.RemoveAt(i);
+                }
             }
         }
     }
@@ -588,18 +714,26 @@ sealed class FloodRayBaits(BossModule module) : Components.GenericBaitAway(modul
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID is >= (uint)IconID.FloodRay1 and <= (uint)IconID.FloodRay8 && WorldState.Actors.Find(targetID) is Actor t)
+        {
             _order[(int)(iconID - (uint)IconID.FloodRay1)] = t;
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is not ((uint)AID.FloodRayVisual or (uint)AID.FloodRayEnrageVisual))
+        {
             return;
+        }
+
         CurrentBaits.Clear();
         var first = Module.CastFinishAt(spell, 0.1d);
         var n = 0;
         foreach (var t in _order.Values)
+        {
             CurrentBaits.Add(new(Arena.Center, t, _cone, first.AddSeconds(1.2d * n++)));
+        }
+
         _order.Clear();
     }
 
@@ -609,7 +743,9 @@ sealed class FloodRayBaits(BossModule module) : Components.GenericBaitAway(modul
         {
             ++NumCasts;
             if (CurrentBaits.Count != 0)
+            {
                 CurrentBaits.RemoveAt(0);
+            }
         }
     }
 }
@@ -634,7 +770,10 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
     {
         var assignments = Service.Config.Get<PartyRolesConfig>().AssignmentsPerSlot(WorldState.Party);
         if (assignments.Length == 0)
+        {
             return 0;
+        }
+
         Span<int> majority = stackalloc int[2];
         majority.Clear();
         var party = Raid.WithSlot();
@@ -646,35 +785,58 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
         var side0 = majority[0] < 0 ? -1 : 1;
         var side1 = majority[1] < 0 ? -1 : 1;
         if (side0 == side1)
+        {
             side1 = -side0;
+        }
+
         return Group(assignments[slot]) == 0 ? side0 : side1;
     }
 
     private DateTime NeedsCross(int slot, Actor actor)
     {
         if (Locked(actor) || actor.IsDead)
+        {
             return default;
+        }
+
         var side = Side(actor.Position);
         if (_clawAt != default && _clawSide == side)
+        {
             return _clawAt;
+        }
+
         if (_baneAt != default && _baneSide == side)
+        {
             return _baneAt;
+        }
+
         if (_rainAt != default && RainTargetSide(slot) is var target && target != 0 && target != side)
+        {
             return _rainAt;
+        }
+
         if (Module.FindComponent<ShrapnelEscape>() is ShrapnelEscape s && s.Snapshot(actor) is var (snap, hit) && Side(snap) == side)
+        {
             return hit;
+        }
+
         return default;
     }
 
     public bool CanEscape(int slot, Actor actor)
     {
         if (NeedsCross(slot, actor) == default)
+        {
             return false;
+        }
+
         var side = Side(actor.Position);
         for (var i = 0; i < 4; ++i)
         {
             if (_enabled[i] && Side(_positions[i]) == side)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -682,7 +844,9 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (NeedsCross(slot, actor) != default)
+        {
             hints.Add("Teleport to the other platform!");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
@@ -696,7 +860,10 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
             for (var i = 0; i < 4; ++i)
             {
                 if (!_enabled[i] || Side(_positions[i]) != side)
+                {
                     continue;
+                }
+
                 var d = (_positions[i] - actor.Position).LengthSq();
                 if (d < bestDist)
                 {
@@ -711,11 +878,16 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
             }
         }
         if (Locked(actor))
+        {
             return;
+        }
+
         for (var i = 0; i < 4; ++i)
         {
             if (_enabled[i])
+            {
                 hints.AddForbiddenZone(new SDCircle(_positions[i], Radius + 0.5f));
+            }
         }
     }
 
@@ -723,18 +895,30 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
     {
         var dest = -Side(_positions[pad]);
         if (_clawAt != default && _clawSide == dest)
+        {
             return true;
+        }
+
         if (_baneAt != default && _baneSide == dest)
+        {
             return true;
+        }
+
         return _rainAt != default && RainTargetSide(slot) is var target && target != 0 && target != dest;
     }
 
     private uint PadColor(int slot, Actor actor, int pad, bool fill)
     {
         if (Side(_positions[pad]) == Side(actor.Position) && NeedsCross(slot, actor) != default)
+        {
             return fill ? Colors.SafeFromAOE : Colors.Safe;
+        }
+
         if (!Locked(actor) && DestinationUnsafe(slot, pad))
+        {
             return fill ? Colors.AOE : Colors.Danger;
+        }
+
         return fill ? default : Colors.Object;
     }
 
@@ -743,7 +927,9 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
         for (var i = 0; i < 4; ++i)
         {
             if (_enabled[i] && PadColor(pcSlot, pc, i, true) is var color && color != default)
+            {
                 Arena.ZoneCircle(_positions[i], Radius, color);
+            }
         }
     }
 
@@ -752,18 +938,27 @@ sealed class Teleporters(BossModule module) : BossComponent(module)
         for (var i = 0; i < 4; ++i)
         {
             if (_enabled[i])
+            {
                 Arena.ZoneCircleOutline(_positions[i], Radius, PadColor(pcSlot, pc, i, false), 2f);
+            }
         }
     }
 
     public override void OnMapEffect(byte index, uint state)
     {
         if (index is < 0x03 or > 0x06)
+        {
             return;
+        }
+
         if (state == 0x00020001u)
+        {
             _enabled[index - 3] = true;
+        }
         else if (state == 0x00080004u)
+        {
             _enabled[index - 3] = false;
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)

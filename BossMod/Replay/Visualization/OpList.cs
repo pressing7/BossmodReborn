@@ -1,7 +1,7 @@
 ﻿using Dalamud.Bindings.ImGui;
 using System.IO;
 
-namespace BossMod.ReplayVisualization;
+namespace BossMod.Replays.Visualization;
 
 sealed class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Info? moduleInfo, IEnumerable<WorldState.Operation> ops, Action<DateTime> scrollTo)
 {
@@ -52,7 +52,9 @@ sealed class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Inf
     void RebuildNodes()
     {
         if (!_filterTask.IsCompleted)
+        {
             return;
+        }
 
         _filterTask = Task.Run(() =>
         {
@@ -190,6 +192,7 @@ sealed class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Inf
         ActorState.OpPlayActionTimelineEvent op => FilterInterestingActor(op.InstanceID, op.Timestamp, true),
         ActorState.OpIncomingEffect => false,
         PartyState.OpLimitBreakChange => false,
+        PartyState.OpAllianceIndex => false,
         PartyState.OpModify => false,
         ActorState.OpModelState op => FilterInterestingActor(op.InstanceID, op.Timestamp, false),
         ActorState.OpEventNpcYell op => FilterInterestingActor(op.InstanceID, op.Timestamp, false),
@@ -372,7 +375,9 @@ sealed class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Inf
             }
 
             if (ImGui.MenuItem("Jump to timestamp", "double click"))
+            {
                 scrollTo(o.Timestamp);
+            }
         };
     }
 

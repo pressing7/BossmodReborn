@@ -16,11 +16,23 @@ sealed class P3SeventhUmbralEra(BossModule module) : Components.GenericKnockback
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         hints.AddForbiddenZone(new SDPrecisePosition(new WPos(0f, 9f), new(0f, 1f), 0.5f, actor.Position, 0.1f), _activation);
+        hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), _activation);
     }
 }
 
-sealed class P3CalamitousFlame(BossModule module) : Components.CastCounter(module, (uint)AID.CalamitousFlame);
-sealed class P3CalamitousBlaze(BossModule module) : Components.CastCounter(module, (uint)AID.CalamitousBlaze);
+sealed class P3CalamitousFlame(BossModule module) : Components.RaidwideTimed(module, (uint)AID.CalamitousFlame, 3d)
+{
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID == WatchedAction && NumCasts < 3)
+        {
+            Activation = WorldState.FutureTime(1d);
+        }
+    }
+}
+
+sealed class P3CalamitousBlaze(BossModule module) : Components.RaidwideTimed(module, (uint)AID.CalamitousBlaze, 2.9d);
 
 class P3BahamutMoon(BossModule module) : Components.Voidzone(module, 8f, GetVoidzones)
 {
@@ -40,7 +52,7 @@ class P3BahamutMoon(BossModule module) : Components.Voidzone(module, 8f, GetVoid
 
         if (_knockbackHappened)
         {
-            hints.GoalZones.Add(AIHints.GoalSingleTarget(Arena.Center, Sources(Module).Any() ? 10f : 6f));
+            hints.GoalZones.Add(AIHints.GoalSingleTarget(Arena.Center, HasSources() ? 10f : 6f));
         }
     }
 
@@ -49,7 +61,9 @@ class P3BahamutMoon(BossModule module) : Components.Voidzone(module, 8f, GetVoid
         var enemies = module.Enemies((uint)OID.BahamutMoon);
         var count = enemies.Count;
         if (count == 0)
+        {
             return [];
+        }
 
         var voidzones = new Actor[count];
         var index = 0;

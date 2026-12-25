@@ -23,13 +23,17 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
     {
         var ps = Players[slot];
         if (ps.Order > 0)
+        {
             hints.Add($"Order: {ps.Order}", false);
+        }
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (ActiveGlitch != Glitch.Unknown)
+        {
             hints.Add($"Glitch: {ActiveGlitch}");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -43,7 +47,9 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         }
 
         foreach (var safeSpot in SafeSpotOffsets(pcSlot))
+        {
             Arena.ZoneCircleOutline(Arena.Center + safeSpot, 1, Colors.Safe);
+        }
     }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
@@ -76,14 +82,18 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.SigmaWaveCannonAOE)
+        {
             _waveCannonsDone = true;
+        }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         var slot = Raid.FindSlot(actor.InstanceID);
         if (slot < 0)
+        {
             return;
+        }
 
         // West to east in the initial lineup: circle, triangle, square, cross.
         var order = iconID switch
@@ -102,7 +112,9 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         {
             Players[slot].WaveCannonTarget = true;
             if (++_numWaveCannonTargets == 6)
+            {
                 InitSpreadPositions();
+            }
         }
     }
 
@@ -112,11 +124,17 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         {
             case (uint)OID.RightArmUnit: // TODO: can it be left unit instead?..
                 if (id == 0x1E43)
+                {
                     _waveCannonNorthDir -= actor.Position - Arena.Center;
+                }
+
                 break;
             case (uint)OID.BossP5:
                 if (id == 0x1E43)
+                {
                     _waveCannonNorthDir = actor.Position - Arena.Center; // just in case...
+                }
+
                 break;
         }
     }
@@ -136,7 +154,9 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         {
             var ps = Players[i];
             if (ps.WaveCannonTarget && ps.Order > 0)
+            {
                 waveCannonsPerPair[ps.Order - 1].Set(i);
+            }
         }
         var nextSingle = 0;
         var nextDouble = 0;
@@ -180,14 +200,18 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
         }
 
         foreach (ref var p in Players.AsSpan())
+        {
             p.SpreadAngle = p.SpreadAngle.Normalized();
+        }
     }
 
     private List<WDir> SafeSpotOffsets(int slot)
     {
         var p = Players[slot];
         if (_waveCannonNorthDir == default)
+        {
             return []; // no safe spots yet
+        }
 
         if (_numWaveCannonTargets < 6)
         {
@@ -207,17 +231,21 @@ sealed class P5Sigma(BossModule module) : BossComponent(module)
     }
 }
 
-sealed class P5SigmaHyperPulse(BossModule module) : Components.BaitAwayTethers(module, new AOEShapeRect(100f, 3f), (uint)TetherID.SigmaHyperPulse, (uint)AID.SigmaHyperPulse)
+sealed class P5SigmaHyperPulse(BossModule module) : Components.BaitAwayTethers(module, new AOEShapeRect(100f, 3f), (uint)TetherID.SigmaHyperPulse, (uint)AID.SigmaHyperPulse,
+    activationDelay: module.FindComponent<P5Sigma>() != null ? 8.8d : 6.8d)
 {
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         foreach (var b in CurrentBaits)
+        {
             Arena.Actor(b.Source, Colors.Object, true);
+        }
+
         base.DrawArenaForeground(pcSlot, pc);
     }
 }
 
-sealed class P5SigmaWaveCannon(BossModule module) : Components.GenericBaitAway(module, (uint)AID.SigmaWaveCannonAOE)
+sealed class P5SigmaWaveCannon(BossModule module) : Components.GenericBaitAway(module, (uint)AID.SigmaWaveCannonAOE, damageType: AIHints.PredictedDamageType.Raidwide)
 {
     private BitMask _waveCannonTargets;
 
@@ -226,14 +254,20 @@ sealed class P5SigmaWaveCannon(BossModule module) : Components.GenericBaitAway(m
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.SigmaWaveCannon)
+        {
             foreach (var p in Raid.WithSlot(true, true, true).IncludedInMask(_waveCannonTargets).Actors())
-                CurrentBaits.Add(new(caster, p, _shapeWaveCannon));
+            {
+                CurrentBaits.Add(new(caster, p, _shapeWaveCannon, Module.CastFinishAt(spell, 1d)));
+            }
+        }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.SigmaWaveCannon)
+        {
             _waveCannonTargets.Set(Raid.FindSlot(actor.InstanceID));
+        }
     }
 }
 
@@ -290,12 +324,16 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
             _ => 0,
         };
         if (numSoakers == 0)
+        {
             return;
+        }
 
-        Towers.Add(new(actor.Position, 3f, numSoakers, numSoakers));
+        Towers.Add(new(actor.Position, 3f, numSoakers, numSoakers, activation: WorldState.FutureTime(9.9d)));
         _soakerSum += numSoakers;
         if (_soakerSum == PartyState.MaxPartySize)
+        {
             InitAssignments();
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -312,13 +350,17 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
     {
         var sigma = Module.FindComponent<P5Sigma>();
         if (sigma == null)
+        {
             return;
+        }
 
         // Tower layout determines this axis, independently of boss/spread orientation.
         // The reference diagram's bottom points along this vector.
         WDir relNorth = default;
         foreach (var t in Towers)
+        {
             relNorth -= t.Position - Arena.Center;
+        }
 
         foreach (ref var tower in Towers.AsSpan())
         {
@@ -368,7 +410,9 @@ sealed class P5SigmaTowers(BossModule module) : Components.GenericTowers(module)
                 }
             }
             if (!found)
+            {
                 tower.ForbiddenSoakers[i] = true;
+            }
         }
     }
 }
@@ -380,54 +424,23 @@ sealed class P5SigmaRearLasers(BossModule module) : Components.GenericRotatingAO
     public Angle Rotation;
     public bool Active => Sequences.Count != 0;
 
-    // Activated at Sigma's start: marks left over from an earlier mechanic are
-    // ignored until their target changes (including removal and reapplication).
-    private readonly ulong[] _lastSigns = Enumerable.Range(0, (int)Sign.Count).Select(i => module.WorldState.Waymarks[(Sign)i]).ToArray();
-    private BitMask _sigmaSigns;
+    private readonly KoreanPlayerSigns _signs = new(module.WorldState.Waymarks);
 
     public override void Update()
     {
         base.Update();
-        RefreshSigns();
+        _signs.Refresh();
     }
 
-    private void RefreshSigns()
-    {
-        for (var i = 0; i < _lastSigns.Length; ++i)
-        {
-            var target = WorldState.Waymarks[(Sign)i];
-            if (target != _lastSigns[i])
-            {
-                _lastSigns[i] = target;
-                _sigmaSigns[i] = target != 0;
-            }
-        }
-    }
-
-    public Sign? PlayerSign(Actor actor)
-    {
-        // The final guide keeps this component's reference after the rotating
-        // laser AOEs stop, so refresh here as well as in Update().
-        RefreshSigns();
-        if (actor.InstanceID == 0)
-            return null;
-        Sign? result = null;
-        for (var i = 0; i < _lastSigns.Length; ++i)
-        {
-            if (_sigmaSigns[i] && _lastSigns[i] == actor.InstanceID)
-            {
-                if (result != null)
-                    return null; // Do not guess during an incomplete reassignment.
-                result = (Sign)i;
-            }
-        }
-        return result;
-    }
+    public Sign? PlayerSign(Actor actor) => _signs.For(actor);
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (actor.OID != (uint)OID.RearPowerUnit)
+        {
             return;
+        }
+
         var rot = iconID switch
         {
             (uint)IconID.RotateCW => -9f.Degrees(),
@@ -435,7 +448,10 @@ sealed class P5SigmaRearLasers(BossModule module) : Components.GenericRotatingAO
             _ => default
         };
         if (rot == default)
+        {
             return;
+        }
+
         StartingDir = actor.Rotation;
         Rotation = rot;
         Sequences.Add(new(_shape, actor.Position, actor.Rotation, rot, WorldState.FutureTime(10.1d), 0.6d, 14, 9));
@@ -444,7 +460,9 @@ sealed class P5SigmaRearLasers(BossModule module) : Components.GenericRotatingAO
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.RearLasersFirst or (uint)AID.RearLasersRest)
+        {
             AdvanceSequence(0, WorldState.CurrentTime);
+        }
     }
 }
 
@@ -455,7 +473,15 @@ sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(modul
     public List<AOEInstance> AOEs = [];
     private readonly AOEShape[] shapes = [new AOEShapeRect(40f, 40f, -4f), new AOEShapeCross(100f, 5f)];
     private bool _blades;
-    private static readonly WDir[] _clearance = Enumerable.Range(0, 8).Select(i => 0.65f * (45f * i).Degrees().ToDirection()).ToArray();
+    private static readonly WDir[] _clearance = ClearanceOffsets();
+
+    private static WDir[] ClearanceOffsets()
+    {
+        var offsets = new WDir[8];
+        for (var i = 0; i < offsets.Length; ++i)
+            offsets[i] = 0.65f * (45f * i).Degrees().ToDirection();
+        return offsets;
+    }
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => Show ? CollectionsMarshal.AsSpan(AOEs) : [];
 
@@ -548,13 +574,18 @@ sealed class P5SigmaDoubleAOEs(BossModule module) : Components.GenericAOEs(modul
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.SuperliminalSteel or (uint)AID.OptimizedBlizzard)
+        {
             ++NumCasts;
+        }
     }
 
     public override void OnActorPlayActionTimelineEvent(Actor actor, ushort id)
     {
         if (id != 0x1E43 || actor.OID != (uint)OID.BossP5)
+        {
             return;
+        }
+
         var pos = actor.Position.Quantized();
         var rot = actor.Rotation;
         var act = WorldState.FutureTime(15.1d);
@@ -604,7 +635,9 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
     {
         base.DrawArenaForeground(pcSlot, pc);
         foreach (var p in SafeSpots(pcSlot, pc))
+        {
             Arena.ZoneCircleOutline(p, 1f, Colors.Safe);
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
@@ -652,7 +685,10 @@ sealed class P5SigmaNearDistantWorld(BossModule module) : NearDistantWorld(modul
     {
         if (slot < 0 || slot >= PartyState.MaxPartySize || _completed[slot] ||
             _lasers == null || _lasers.Rotation == default) // StartingDir is relative south; Rotation is +- 9 degrees.
+        {
             return [];
+        }
+
         var center = Arena.Center;
         var startdir = _lasers.StartingDir;
         var rot = _lasers.Rotation;

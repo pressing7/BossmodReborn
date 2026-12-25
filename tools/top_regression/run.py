@@ -29,7 +29,7 @@ def prepare(dest):
         (dest / f'{name}.cs').write_text(read(TOP / f'{name}.cs'), encoding='utf-8')
     (dest / 'GroupAssignment.cs').write_text(read(ROOT / 'BossMod/Config/GroupAssignment.cs'), encoding='utf-8')
 
-    (dest / 'WaymarkState.cs').write_text('using System.Numerics;\n' + read(ROOT / 'BossMod/Data/WaymarkState.cs'), encoding='utf-8')
+    (dest / 'WaymarkState.cs').write_text('using System.Numerics;\n' + read(ROOT / 'BossMod/World/WaymarkState.cs'), encoding='utf-8')
     source = 'using System.Runtime.InteropServices;\nnamespace BossMod.Endwalker.Ultimate.TOP;\n'
     enums = read(TOP / 'TOPEnums.cs')
     source += extract.block(enums, r'^public enum SID\b[^\n]*')
@@ -38,11 +38,11 @@ def prepare(dest):
     source += extract.block(enums, r'^public enum OID\b[^\n]*')
     source += extract.block(enums, r'^public enum TetherID\b[^\n]*')
     config = read(TOP / 'TOPConfig.cs')
-    source += '\npublic class TOPConfig {\n'
-    for line in config.splitlines():
-        if re.match(r'    public (?:bool|GroupAssignmentUnique) P[123]', line):
-            source += line + '\n'
-    source += '}\n'
+    # Compile all settings and computed strategy properties, omitting only UI metadata.
+    source += '\n'.join(line for line in config.splitlines()
+                        if not line.lstrip().startswith(('[', 'namespace '))) + '\n'
+    for name in ['TOPNaur', 'KoreanMonitors', 'KoreanPlayerSigns']:
+        (dest / f'{name}.cs').write_text(read(TOP / f'{name}.cs'), encoding='utf-8')
 
     # Use the production entry points, without unrelated AOE/event infrastructure.
     for name in ['P1ProgramLoop', 'P1Pantokrator']:
@@ -58,6 +58,7 @@ def prepare(dest):
 
     original = read(TOP / 'P1Pantokrator.cs')
     source += '''sealed class P1FlameThrower(BossModule module) : BossComponent(module) {
+        private readonly TOPConfig _config = Service.Config.Get<TOPConfig>();
         public P1Pantokrator? _pantokrator;
         public readonly List<AOEInstance> AOEs = [];
         public int NumCasts;
@@ -106,6 +107,7 @@ def prepare(dest):
         public Actor? NearWorld, DistantWorld;
         private BitMask _completedJumps;
         private DateTime _firstActivation;
+        public DateTime Activation => _firstActivation;
     """
     for name in ['OnStatusGain', 'OnEventCast', 'Reset']:
         source += extract.method(shared, name) + '\n'
@@ -120,7 +122,7 @@ def prepare(dest):
         (dest / name).write_text(read(Path(__file__).with_name(name)), encoding='utf-8')
     (dest / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-        <OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework>
+        <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
         <LangVersion>preview</LangVersion><UseSharedCompilation>false</UseSharedCompilation>
         <NoWarn>CS0649</NoWarn>

@@ -43,6 +43,7 @@ public enum AID : uint
     GeneratorHit = 4778, // MagitekFieldGenerator->self, no cast, single-target
     ThunderheadVisual = 4906, // Boss->self, 3.0s cast, single-target, visual
     CetaceanRage = 4918, // Boss->self, 6.0s cast, range 50 circle
+    PrimalTears = 4924, // Helper->self, 3.0s cast, range 8 circle
     BreachBlast = 4925, // Boss->self, no cast, range 50 circle
     HowlingWing = 4928, // LanMaiiVundu->self, 2.5s cast, range 30 width 6 rect
     ExtremeWind = 4929, // VukMaiiVundu->location, 2.5s cast, range 5 circle
@@ -71,6 +72,7 @@ public enum TetherID : uint
 sealed class BaleenBomb(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BaleenBomb, 5f);
 sealed class LightningBolt(BossModule module) : Components.SimpleAOEs(module, (uint)AID.LightningBolt, 4f);
 sealed class Thunderhead(BossModule module) : Components.SimpleAOEs(module, (uint)AID.Thunderhead, 5f);
+sealed class PrimalTears(BossModule module) : Components.SimpleAOEs(module, (uint)AID.PrimalTears, 8f);
 sealed class HowlingWing(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HowlingWing, new AOEShapeRect(30f, 3f));
 sealed class ExtremeWind(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ExtremeWind, 5f);
 sealed class CetaceanRage(BossModule module) : Components.RaidwideCast(module, (uint)AID.CetaceanRage);
@@ -89,7 +91,10 @@ sealed class SanuwaSeparation(BossModule module) : BossComponent(module)
     private Actor? OtherSanuwa(Actor tank, Actor? dry, Actor? wet)
     {
         if (dry == null || wet == null)
+        {
             return null;
+        }
+
         return dry.TargetID == tank.InstanceID ? wet : wet.TargetID == tank.InstanceID ? dry : null;
     }
 
@@ -98,20 +103,27 @@ sealed class SanuwaSeparation(BossModule module) : BossComponent(module)
         var dry = Dry;
         var wet = Wet;
         if (OtherSanuwa(actor, dry, wet) != null && (dry!.Tether.ID == (uint)TetherID.SanuwaLink || dry.Position.InCircle(wet!.Position, MinDistance)))
+        {
             hints.Add("Pull the Sanuwas apart!");
+        }
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         var dry = Dry;
         if (dry != null && Wet != null)
+        {
             hints.Add(dry.Tether.ID == (uint)TetherID.SanuwaLink ? "Sanuwas linked: they take less damage!" : "Keep the Sanuwas apart");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (OtherSanuwa(actor, Dry, Wet) is not Actor other)
+        {
             return;
+        }
+
         hints.AddForbiddenZone(new SDCircle(other.Position, MinDistance));
         if (hints.FindEnemy(other) is AIHints.Enemy e)
         {
@@ -123,7 +135,9 @@ sealed class SanuwaSeparation(BossModule module) : BossComponent(module)
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (OtherSanuwa(pc, Dry, Wet) is Actor other)
+        {
             Arena.ZoneCircleOutline(other.Position, MinDistance, Colors.Danger);
+        }
     }
 }
 
@@ -140,13 +154,17 @@ sealed class Whaleback(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (actor.FindStatus((uint)SID.Whaleback) == null && ShellUp)
+        {
             hints.Add("Get on Bismarck's back!");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (actor.FindStatus((uint)SID.Whaleback) == null && ShellUp)
+        {
             hints.AddForbiddenZone(new SDInvertedRect(new WPos(1.5f, -4.5f), new WPos(8.5f, -4.5f), 2.5f));
+        }
     }
 }
 
@@ -173,7 +191,9 @@ sealed class Interactables(BossModule module) : BossComponent(module)
         for (var i = 0; i < actors.Count; ++i)
         {
             if (actors[i].IsTargetable)
+            {
                 list.Add(actors[i]);
+            }
         }
     }
 
@@ -183,7 +203,9 @@ sealed class Interactables(BossModule module) : BossComponent(module)
         for (var i = 0; i < actors.Count; ++i)
         {
             if (actors[i].IsTargetable)
+            {
                 return actors[i];
+            }
         }
         return null;
     }
@@ -191,9 +213,14 @@ sealed class Interactables(BossModule module) : BossComponent(module)
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (FirstTargetable((uint)OID.FieldGeneratorSwitch) != null)
+        {
             hints.Add("Use the field generator!");
+        }
+
         if (FirstTargetable((uint)OID.DragonkillerNorth) != null || FirstTargetable((uint)OID.DragonkillerSouth) != null)
+        {
             hints.Add("Fire the Dragonkiller cannons!");
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
@@ -203,7 +230,9 @@ sealed class Interactables(BossModule module) : BossComponent(module)
         for (var i = 0; i < raid.Length; ++i)
         {
             if (!raid[i].IsDead)
+            {
                 _party.Add(raid[i]);
+            }
         }
         var cannons = Cannons();
 
@@ -221,10 +250,14 @@ sealed class Interactables(BossModule module) : BossComponent(module)
                 }
             }
             if (!found)
+            {
                 _stale.Add(k);
+            }
         }
         for (var i = 0; i < _stale.Count; ++i)
+        {
             _gunners.Remove(_stale[i]);
+        }
 
         if (cannons.Count != 0)
         {
@@ -244,7 +277,10 @@ sealed class Interactables(BossModule module) : BossComponent(module)
                 }
                 hints.InteractWithTarget = nearest;
                 if (cannons.Count == 1)
+                {
                     hints.ActionsToExecute.Push(ActionID.MakeSpell(ClassShared.AID.Sprint), actor, ActionQueue.Priority.High);
+                }
+
                 return;
             }
 
@@ -252,14 +288,20 @@ sealed class Interactables(BossModule module) : BossComponent(module)
             {
                 var cannon = cannons[c];
                 if (_gunners.TryGetValue(cannon.InstanceID, out var id) && PartyContains(id))
+                {
                     continue;
+                }
+
                 Actor? gunner = null;
                 var best = float.MaxValue;
                 for (var i = 0; i < _party.Count; ++i)
                 {
                     var p = _party[i];
                     if (_gunners.ContainsValue(p.InstanceID))
+                    {
                         continue;
+                    }
+
                     var d = cannon.DistanceToHitbox(p);
                     if (d < best)
                     {
@@ -268,7 +310,9 @@ sealed class Interactables(BossModule module) : BossComponent(module)
                     }
                 }
                 if (gunner != null)
+                {
                     _gunners[cannon.InstanceID] = gunner.InstanceID;
+                }
             }
             for (var c = 0; c < cannons.Count; ++c)
             {
@@ -292,7 +336,9 @@ sealed class Interactables(BossModule module) : BossComponent(module)
         for (var i = 0; i < _party.Count; ++i)
         {
             if (_party[i].InstanceID == id)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -334,6 +380,7 @@ sealed class T02BismarckStates : StateMachineBuilder
             .ActivateOnEnter<BaleenBomb>()
             .ActivateOnEnter<LightningBolt>()
             .ActivateOnEnter<Thunderhead>()
+            .ActivateOnEnter<PrimalTears>()
             .ActivateOnEnter<HowlingWing>()
             .ActivateOnEnter<ExtremeWind>()
             .ActivateOnEnter<CetaceanRage>()
@@ -348,7 +395,7 @@ sealed class T02BismarckStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Kagekazu, ported from upstream and improved by LTS", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 88, NameID = 3649)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Kagekazu (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 88, NameID = 3649)]
 public sealed class T02Bismarck(WorldState ws, Actor primary) : BossModule(ws, primary, DeckBounds.Center, DeckBounds)
 {
     private static readonly WPos[] _deck = [
@@ -368,7 +415,9 @@ public sealed class T02Bismarck(WorldState ws, Actor primary) : BossModule(ws, p
         for (var i = 0; i < actors.Count; ++i)
         {
             if (!actors[i].IsDead)
+            {
                 return actors[i];
+            }
         }
         return null;
     }
@@ -379,7 +428,9 @@ public sealed class T02Bismarck(WorldState ws, Actor primary) : BossModule(ws, p
         for (var i = 0; i < actors.Count; ++i)
         {
             if (actors[i].IsTargetable)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -390,7 +441,9 @@ public sealed class T02Bismarck(WorldState ws, Actor primary) : BossModule(ws, p
         for (var i = 0; i < party.Length; ++i)
         {
             if (party[i].InCombat)
+            {
                 return true;
+            }
         }
         return false;
     }

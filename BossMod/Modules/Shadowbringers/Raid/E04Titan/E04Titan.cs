@@ -71,7 +71,9 @@ sealed class SeismicWave(BossModule module) : Components.GenericLineOfSightAOE(m
         {
             var b = boulders[i];
             if (!b.IsDeadOrDestroyed && b.ModelState.AnimState2 == 0)
+            {
                 blockers.Add((b.Position, 1.5f));
+            }
         }
         if (blockers.Count == 0)
         {
@@ -94,7 +96,9 @@ sealed class SeismicWave(BossModule module) : Components.GenericLineOfSightAOE(m
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             Refresh();
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -110,13 +114,17 @@ sealed class SeismicWave(BossModule module) : Components.GenericLineOfSightAOE(m
     public override void OnActorModelStateChange(Actor actor, byte modelState, byte animState1, byte animState2)
     {
         if (actor.OID == (uint)OID.MassiveBoulder)
+        {
             Refresh();
+        }
     }
 
     public override void OnActorDestroyed(Actor actor)
     {
         if (actor.OID == (uint)OID.MassiveBoulder)
+        {
             Refresh();
+        }
     }
 }
 
@@ -143,7 +151,10 @@ sealed class FaultZoneKnockback(BossModule module) : Components.GenericKnockback
         var ab = b - a;
         var lenSq = ab.LengthSq();
         if (lenSq < 0.01f)
+        {
             return a;
+        }
+
         var t = Math.Clamp((p - a).Dot(ab) / lenSq, 0, 1);
         return a + t * ab;
     }
@@ -152,6 +163,27 @@ sealed class FaultZoneKnockback(BossModule module) : Components.GenericKnockback
     private readonly Knockback[] _oneKnockback = new Knockback[1];
     public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
         => _activation == default ? [] : _oneKnockback.Single(new(NearestOnSegment(actor.Position, _from, _to), 15f, _activation));
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_activation != default && !IsImmune(slot, _activation))
+        {
+            hints.AddForbiddenZone(new SDKnockbackAwayFromSegmentInAABBRect(_from, _to, 15f, Arena.Center, 19.5f, 19.5f), _activation);
+        }
+    }
+
+    private sealed class SDKnockbackAwayFromSegmentInAABBRect(WPos from, WPos to, float distance, WPos center, float halfWidth, float halfHeight) : ShapeDistance
+    {
+        public override bool Contains(in WPos p)
+        {
+            var nearest = NearestOnSegment(p, from, to);
+            return p == nearest || !(p + distance * (p - nearest).Normalized()).InRect(center, halfWidth, halfHeight);
+        }
+
+        public override float Distance(in WPos p) => Contains(p) ? 0f : 1f;
+
+        public override bool RowIntersectsShape(WPos rowStart, WDir dx, float width, float cushion = default) => true;
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -211,5 +243,5 @@ sealed class E04TitanStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 689, NameID = 8350)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 689, NameID = 8350)]
 public sealed class E04Titan(WorldState ws, Actor primary) : BossModule(ws, primary, new(100, 100), new ArenaBoundsRect(20, 20));

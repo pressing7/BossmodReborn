@@ -11,21 +11,19 @@ class AttackAsTargeted(BossModule module) : Components.GenericInvincible(module)
 {
     protected override ReadOnlySpan<Actor> ForbiddenTargets(int slot, Actor actor)
     {
-        var gladiator = WorldState.Actors.FirstOrDefault(a => a.OID == (uint)OID.N12Gladiator);
+        var gladiator = WorldState.Actors.FirstMatching(a => a.OID == (uint)OID.N12Gladiator);
         if (gladiator != null && gladiator.TargetID != 0)
         {
             var target = WorldState.Actors.Find(gladiator.TargetID);
             var excludedTarget = WorldState.Actors.Exclude(target);
             return CollectionsMarshal.AsSpan<Actor>([.. excludedTarget]);
-            // TODO original statement
-            //return WorldState.Actors.Exclude(target);
         }
         return [];
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        var gladiator = WorldState.Actors.FirstOrDefault(a => a.OID == (uint)OID.N12Gladiator);
+        var gladiator = WorldState.Actors.FirstMatching(a => a.OID == (uint)OID.N12Gladiator);
         if (gladiator != null && gladiator.TargetID != 0)
         {
             var target = WorldState.Actors.Find(gladiator.TargetID);

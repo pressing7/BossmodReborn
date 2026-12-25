@@ -5,7 +5,7 @@ public enum OID : uint
     Boss = 0x31C9, // R5.950, x1
     PurpleLevin = 0x31CA, // R1.000-2.000, spawn during fight
     BallOfFire = 0x31CB, // R1.000, spawn during fight
-    Helper = 0x233C
+    Helper = 0x233C // R0.500, x16
 }
 
 public enum AID : uint
@@ -37,7 +37,7 @@ public enum AID : uint
     Deathwall = 24711 // Helper->self, no cast, range 20-30 donut
 }
 
-sealed class Thundercall(BossModule module) : Components.RaidwideCast(module, (uint)AID.Thundercall, "Raidwide + summon lighting orbs");
+sealed class Thundercall(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.Thundercall, (uint)AID.ThundercallAOE, 1.2d, "Raidwide + summon lighting orbs");
 
 sealed class LightningBoltDistantClap(BossModule module) : Components.GenericAOEs(module)
 {
@@ -127,7 +127,7 @@ sealed class CloudToGround(BossModule module) : Components.Exaflare(module, 5f)
     }
 }
 
-sealed class Flame(BossModule module) : Components.RaidwideCast(module, (uint)AID.Flame, "Raidwide + summon flame orbs");
+sealed class Flame(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.Flame, (uint)AID.FlameAOE, 1.2d, "Raidwide + summon flame orbs");
 
 sealed class Burn(BossModule module) : Components.GenericAOEs(module)
 {
@@ -161,7 +161,9 @@ sealed class Burn(BossModule module) : Components.GenericAOEs(module)
     public override void OnActorModelStateChange(Actor actor, byte modelState, byte animState1, byte animState2)
     {
         if (actor.OID == (uint)OID.BallOfFire && animState1 == 1)
+        {
             _aoes.Add(new(_shape, actor.Position.Quantized(), default, WorldState.FutureTime(5d)));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -175,7 +177,7 @@ sealed class Burn(BossModule module) : Components.GenericAOEs(module)
 
 sealed class Lash(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.Forelash, (uint)AID.Backlash], new AOEShapeCone(40f, 90f.Degrees()));
 sealed class Charybdis(BossModule module) : Components.CastHint(module, (uint)AID.Charybdis, "Set hp to 1");
-sealed class Roar(BossModule module) : Components.RaidwideCast(module, (uint)AID.Roar);
+sealed class Roar(BossModule module) : Components.RaidwideCastDelay(module, (uint)AID.Roar, (uint)AID.RoarAOE, 1.2d);
 sealed class Levinbolt(BossModule module) : Components.SpreadFromCastTargets(module, (uint)AID.LevinboltAOE, 6f);
 sealed class SerpentsEdge(BossModule module) : Components.SingleTargetCast(module, (uint)AID.SerpentsEdge);
 
@@ -198,7 +200,7 @@ sealed class CE62LooksToDieForStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CriticalEngagement, GroupID = 778, NameID = 30)] // bnpcname=9925
+[ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "veyn (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CriticalEngagement, GroupID = 778, NameID = 30)] // bnpcname=9925
 public sealed class CE62LooksToDieFor(WorldState ws, Actor primary) : BossModule(ws, primary, new(-200f, -580f), new ArenaBoundsCircle(20f))
 {
     protected override bool CheckPull() => base.CheckPull() && Raid.Player() is Actor player && player.Position.InCircle(Arena.Center, 20f);

@@ -26,7 +26,9 @@ sealed class LimitlessDesolation : Components.UniformStackSpread
 
         var towerIndex = _towerAssignments[slot];
         if (towerIndex >= 0 && !actor.Position.InCircle(Arena.Center + _towerOffsets[towerIndex], _towerRadius))
+        {
             hints.Add("Soak assigned tower!");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -35,7 +37,9 @@ sealed class LimitlessDesolation : Components.UniformStackSpread
 
         var towerIndex = _towerAssignments[pcSlot];
         if (towerIndex >= 0)
+        {
             Arena.ZoneCircleOutline(Arena.Center + _towerOffsets[towerIndex], _towerRadius, Colors.Safe, 2f);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -72,7 +76,9 @@ sealed class LimitlessDesolation : Components.UniformStackSpread
             _ => -1,
         };
         if (towerIndex < 0)
+        {
             return;
+        }
 
         // 00020001 = appear
         // 00200010 = occupied
@@ -83,7 +89,7 @@ sealed class LimitlessDesolation : Components.UniformStackSpread
             case 0x00020001u: // appear
                 _activeTowers.Set(towerIndex);
                 var towerForTH = _thRight == towerIndex >= 6;
-                var (slot, player) = Raid.WithSlot(true, true, true).FirstOrDefault(ia => _waitingForTowers[ia.Item1] && ia.Item2.Class.IsSupport() == towerForTH);
+                var (slot, player) = Array.Find(Raid.WithSlot(true, true, true), ia => _waitingForTowers[ia.Item1] && ia.Item2.Class.IsSupport() == towerForTH);
                 if (player != null)
                 {
                     _towerAssignments[slot] = towerIndex;

@@ -22,7 +22,9 @@ class DarkEwer(BossModule module) : Components.Voidzone(module, 6f, GetEwers, 4f
         {
             var e = enemies[i];
             if (!e.IsDead && e.EventState != 7)
+            {
                 active.Add(e);
+            }
         }
         return active;
     }
@@ -97,4 +99,4 @@ class TsunamiCone(BossModule module) : Components.GenericAOEs(module)
 }
 
 [ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "The Combat Reborn Team (LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 550, NameID = 7245, SortOrder = 1)]
-public class A21Famfrit(WorldState ws, Actor primary) : BossModule(ws, primary, new(-200f, 66.5f), new ArenaBoundsCircle(35f));
+public class A21Famfrit(WorldState ws, Actor primary) : BossModule(ws, primary, new(-200f, 70f), new ArenaBoundsCircle(35f));
