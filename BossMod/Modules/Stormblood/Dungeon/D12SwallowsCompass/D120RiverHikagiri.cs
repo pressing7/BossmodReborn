@@ -2,24 +2,27 @@ namespace BossMod.Stormblood.Dungeon.D12SwallowsCompass.D120RiverHikagiri;
 
 public enum OID : uint
 {
-    Boss = 0x222A,
-    RiverUnkiu = 0x2228,
-    RiverRay = 0x222B,
-    RiverScorpion = 0x222C,
-    SaiTaisui = 0x2221,
-    Helper = 0x18D6
+    Boss = 0x222A, // R=3.450
+    RiverUnkiu = 0x2228, // R=1.100
+    Jinmenju = 0x2229, // R=4.550
+    RiverRay = 0x222B, // R=3.200
+    RiverScorpion = 0x222C, // R=1.750
+    SaiTaisui = 0x2221, // R=1.950
+    Helper = 0x18D6 // R=0.500
 }
 
 public enum AID : uint
 {
-    AutoAttack = 870,
-    AutoAttackSaiTaisui = 876,
-    MaledictionOfWater = 11266,
-    Upwell = 11270,
-    ScaleRipple = 11380,
-    ElectricWhorl = 11381
+    AutoAttack = 870, // attack, single-target
+    AutoAttackSaiTaisui = 876, // SaiTaisui->player, no cast, single-target
+    MaledictionOfWater = 11266, // 224C/SaiTaisui->self, 3.0s cast, single-target
+    Upwell = 11270, // Helper->self, 4.0s cast, range 50+R width 20 rect
+    BadBreath = 11378, // Jinmenju->self, 3.0s cast, range 12+R 120.000-degree cone
+    ScaleRipple = 11380, // Boss->self, 3.0s cast, range 3+R circle
+    ElectricWhorl = 11381 // RiverRay->self, 4.0s cast, range ?-60 donut
 }
 
+sealed class BadBreath(BossModule module) : Components.SimpleAOEs(module, (uint)AID.BadBreath, new AOEShapeCone(16.55f, 60f.Degrees()));
 sealed class ScaleRipple(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ScaleRipple, 6.45f);
 sealed class ElectricWhorl(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ElectricWhorl, new AOEShapeDonut(8f, 60f));
 
@@ -129,16 +132,17 @@ sealed class D120RiverHikagiriStates : StateMachineBuilder
             .ActivateOnEnter<UpwellWave>()
             .ActivateOnEnter<UpwellKnockback>()
             .ActivateOnEnter<UpwellHint>()
+            .ActivateOnEnter<BadBreath>()
             .ActivateOnEnter<ScaleRipple>()
             .ActivateOnEnter<ElectricWhorl>()
             .Raw.Update = () => ((D120RiverHikagiri)module).AllDeadOrDestroyedInHallway();
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "The Combat Reborn Team", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 536, NameID = 7214)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "The Combat Reborn Team (LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 536, NameID = 7214)]
 public sealed class D120RiverHikagiri : BossModule
 {
-    public static readonly uint[] Trash = [(uint)OID.Boss, (uint)OID.RiverUnkiu, (uint)OID.RiverRay, (uint)OID.RiverScorpion, (uint)OID.SaiTaisui];
+    public static readonly uint[] Trash = [(uint)OID.Boss, (uint)OID.RiverUnkiu, (uint)OID.Jinmenju, (uint)OID.RiverRay, (uint)OID.RiverScorpion, (uint)OID.SaiTaisui];
 
     private static readonly WPos[] _hallway1NorthVertices =
     [

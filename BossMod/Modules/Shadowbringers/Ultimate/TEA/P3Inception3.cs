@@ -65,7 +65,9 @@ sealed class P3Inception3Debuffs(BossModule module) : Components.GenericStackSpr
         {
             _inited = true;
             if (_sharedSentence != null)
+            {
                 Stacks.Add(new(_sharedSentence, 4f, 3, int.MaxValue, WorldState.FutureTime(4d), _avoid));
+            }
         }
         base.Update();
     }
@@ -74,7 +76,9 @@ sealed class P3Inception3Debuffs(BossModule module) : Components.GenericStackSpr
     {
         base.AddHints(slot, actor, hints);
         if (_tethered[slot] && FindPartner(slot) is var partner && partner != null && (partner.Position - actor.Position).LengthSq() < 900f)
+        {
             hints.Add("Stay farther from partner!");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -82,7 +86,9 @@ sealed class P3Inception3Debuffs(BossModule module) : Components.GenericStackSpr
         base.DrawArenaForeground(pcSlot, pc);
 
         if (_tethered[pcSlot] && FindPartner(pcSlot) is var partner && partner != null)
+        {
             Arena.AddLine(pc.Position, partner.Position, (partner.Position - pc.Position).LengthSq() < 900f ? default : Colors.Safe);
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
@@ -118,19 +124,25 @@ sealed class P3Inception3EarlyHints(TEA module) : BossComponent(module)
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (_safespots != null)
+        {
             Arena.ZoneCircleOutline(_safespots[pcSlot], 1f, Colors.Safe);
+        }
     }
 
     public override void AddMovementHints(int slot, Actor actor, MovementHints movementHints)
     {
         if (_safespots != null)
+        {
             movementHints.Add((actor.Position, _safespots[slot], Colors.Safe));
+        }
     }
 
     public override void Update()
     {
         if (_safespots != null)
+        {
             return;
+        }
 
         var h = module.TrueHeart();
         if (h != null && h.LastFrameMovement != default)
@@ -149,10 +161,12 @@ sealed class P3Inception3EarlyHints(TEA module) : BossComponent(module)
         _safespots = new WPos[8];
         var center = Arena.Center;
         var relNorth = (heartPosition - center).ToAngle();
+        var naur = Service.Config.Get<TEAConfig>().UseNAUR;
 
         foreach (var (slot, actor) in Raid.WithSlot(true, true, true))
         {
-            var safeSide = actor.Role is Role.Tank || actor.FindStatus((uint)SID.SharedSentence) != null ? -90f.Degrees() : 90f.Degrees();
+            var withTanks = actor.Role is Role.Tank || actor.FindStatus((uint)SID.SharedSentence) != null;
+            var safeSide = withTanks != naur ? -90f.Degrees() : 90f.Degrees();
             _safespots[slot] = center + (relNorth + safeSide).ToDirection() * 18f;
         }
     }

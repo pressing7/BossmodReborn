@@ -2,6 +2,16 @@
 using System.Runtime.InteropServices;
 namespace BossMod
 {
+    public class ConfigNode { public virtual bool IsFieldEnabled(string fieldName) => true; }
+    public sealed class ArcList(WPos center, float radius)
+    {
+        public WPos Center = center;
+        public ArcList Forbidden => throw new NotSupportedException("NAUR arc calculations require the game host");
+        public List<(float min,float max)> Segments => throw new NotSupportedException();
+        public void Clear() => throw new NotSupportedException();
+        public void ForbidArc(Angle left, Angle right) => throw new NotSupportedException();
+    }
+    public static class ArrayListWrapper<T> { public static T[] Wrap(T[] values) => values; }
     public class Actor(ulong id = 0, WPos position = default)
     {
         public ulong InstanceID = id;
@@ -15,6 +25,8 @@ namespace BossMod
             return null;
         }
         public WPos Position = position;
+        public WDir DirectionTo(WPos p) => (p - Position).Normalized();
+        public Angle AngleTo(Actor a) => Angle.FromDirection(a.Position - Position);
         public Angle Rotation;
         public string Name = "Test player";
     }
@@ -86,6 +98,8 @@ namespace BossMod
     }
     public static class Utils
     {
+        public static T[] GenArray<T>(int count,Func<T> gen) => Enumerable.Range(0,count).Select(_ => gen()).ToArray();
+        public static Actor[] ClockOrder(this Actor[] actors, Actor actor, WPos center, bool cw) => throw new NotSupportedException();
         public static void Swap<T>(ref T a,ref T b) => (a,b)=(b,a);
         public static T[] MakeArray<T>(int count, T initial) => Enumerable.Repeat(initial,count).ToArray();
     }
@@ -143,7 +157,7 @@ namespace BossMod
         private WorldState? _worldState;
         public WorldState WorldState => _worldState ??= new(Raid);
         public Actor PrimaryActor = new(99,new(100,100));
-        public DateTime CastFinishAt(ActorCastInfo spell) => new DateTime(2026,12,1).AddSeconds(spell.RemainingTime);
+        public DateTime CastFinishAt(ActorCastInfo spell,double delay=0) => new DateTime(2026,12,1).AddSeconds(spell.RemainingTime+delay);
     }
     public class GlobalHints { public void Add(string text) {} }
     public class TextHints
@@ -201,9 +215,9 @@ namespace BossMod.Components
     public class UniformStackSpread(BossModule module,float stackRadius,float spreadRadius) : BossComponent(module)
     {
         public List<Actor> Spreads=[];
-        public void AddSpreads(IEnumerable<Actor> targets) => Spreads.AddRange(targets);
+        public void AddSpreads(IEnumerable<Actor> targets,DateTime activation=default) => Spreads.AddRange(targets);
     }
-    public class BaitAwayTethers(BossModule module,float radius,uint tetherID,uint aid) : BossComponent(module)
+    public class BaitAwayTethers(BossModule module,float radius,uint tetherID,uint aid,double activationDelay=0) : BossComponent(module)
     {
         public record Bait(Actor Source,Actor Target);
         public List<Bait> CurrentBaits=[];
@@ -225,11 +239,12 @@ namespace BossMod.Components
     }
     public class GenericTowers(BossModule module) : BossComponent(module)
     {
-        public struct Tower(WPos position,float radius,int min,int max)
+        public struct Tower(WPos position,float radius,int min,int max,DateTime activation=default)
         {
             public WPos Position=position;
             public float Radius=radius;
             public int MinSoakers=min,MaxSoakers=max;
+            public DateTime Activation=activation;
             public BitMask ForbiddenSoakers;
         }
         public List<Tower> Towers=[];

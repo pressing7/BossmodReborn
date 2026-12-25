@@ -11,7 +11,7 @@ public enum OID : uint
     FourGlintingCoins = 0x1EBD40, // R0.5
     Deathwall = 0x1EBD37, // R0.5
     DeathwallHelper = 0x4865, // R0.5
-    Helper = 0x233C
+    Helper = 0x233C // R0.500, x20, Helper type
 }
 
 public enum AID : uint
@@ -98,7 +98,10 @@ sealed class BuyersRemorseForcedMarch(BossModule module) : Components.GenericKno
     public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
     {
         if (affectedPlayers[slot])
+        {
             return new Knockback[1] { new(actor.Position, 35f, activation, direction: actor.Rotation, kind: Kind.DirForward, ignoreImmunes: true) };
+        }
+
         return [];
     }
 
@@ -150,7 +153,7 @@ sealed class BuyersRemorseECFreeze(BossModule module) : Components.StayMove(modu
 
     public override void OnStatusLose(Actor actor, ref ActorStatus status)
     {
-        if (status.ID is (uint)SID.BuyersRemorseDeepFreeze or (uint)SID.BuyersRemorseExtremeCaution && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0)
+        if (status.ID is (uint)SID.BuyersRemorseDeepFreeze or (uint)SID.BuyersRemorseExtremeCaution && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0 && slot < PlayerStates.Length)
         {
             PlayerStates[slot] = default;
         }
@@ -163,7 +166,7 @@ sealed class WhatreYouBuying(BossModule module) : Components.GenericAOEs(module)
     private readonly List<AOEInstance>[] _aoesPerPlayer = new List<AOEInstance>[PartyState.MaxPartySize];
     private static readonly AOEShapeCircle circle = new(7f), circleInv = new(7f, true);
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => playerData[slot] != default ? CollectionsMarshal.AsSpan(_aoesPerPlayer[slot]) : [];
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => slot is >= 0 and < PartyState.MaxPartySize && playerData[slot] != default ? CollectionsMarshal.AsSpan(_aoesPerPlayer[slot]) : [];
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -272,11 +275,14 @@ sealed class WhatreYouBuying(BossModule module) : Components.GenericAOEs(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        if (playerData[pcSlot] is var data && data != default)
+        if (pcSlot is >= 0 and < PartyState.MaxPartySize && playerData[pcSlot] is var data && data != default)
         {
             var delta = data.required - data.current;
             if (delta <= 0)
+            {
                 return;
+            }
+
             var coinOIDs = new (int bit, uint oid)[]
             {
                 (4, (uint)OID.FourGlintingCoins),
@@ -287,7 +293,9 @@ sealed class WhatreYouBuying(BossModule module) : Components.GenericAOEs(module)
             {
                 var coinOID = coinOIDs[i];
                 if ((delta & coinOID.bit) != 0)
+                {
                     Arena.Actors(Module.Enemies(coinOID.oid), Colors.Object);
+                }
             }
         }
     }
@@ -296,11 +304,14 @@ sealed class WhatreYouBuying(BossModule module) : Components.GenericAOEs(module)
     {
         base.AddAIHints(slot, actor, assignment, hints);
 
-        if (playerData[slot] is var data && data != default)
+        if (slot is >= 0 and < PartyState.MaxPartySize && playerData[slot] is var data && data != default)
         {
             var delta = data.required - data.current;
             if (delta <= 0)
+            {
                 return;
+            }
+
             var coinOIDs = new (int bit, uint oid)[]
             {
                 (4, (uint)OID.FourGlintingCoins),
@@ -344,11 +355,13 @@ sealed class WhatreYouBuying(BossModule module) : Components.GenericAOEs(module)
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (playerData[slot] is var data && data != default)
+        if (slot is >= 0 and < PartyState.MaxPartySize && playerData[slot] is var data && data != default)
         {
             var delta = data.required - data.current;
             if (delta <= 0)
+            {
                 hints.Add("Deliver the coins!", false);
+            }
             else
             {
                 hints.Add($"Fetch {delta} more coin{(delta == 1 ? "" : "s")}!");

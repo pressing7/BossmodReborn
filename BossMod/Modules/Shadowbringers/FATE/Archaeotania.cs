@@ -61,26 +61,33 @@ class Megaflare(BossModule module) : Components.UniformStackSpread(module, 6f, d
         // fallback if stack target dies before mechanic is resolved
         // sequence is boss starts casting > icons appear > helpers appear > boss finishes casting > helpers cast their aoe and die
         if (Module.PrimaryActor.CastInfo == null)
-            Stacks.RemoveAll(s => !Module.Enemies((uint)OID.MegaflareHelper).Any(h => !h.IsDead && h.TargetID == s.Target.InstanceID));
+        {
+            var helpers = Module.Enemies((uint)OID.MegaflareHelper);
+            Stacks.RemoveAll(s => !helpers.Exists(h => !h.IsDead && h.TargetID == s.Target.InstanceID));
+        }
         base.Update();
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.Megaflare)
+        {
             AddStack(actor, WorldState.FutureTime(5));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.MegaflareAOE)
+        {
             Stacks.RemoveAll(s => s.Target.InstanceID == spell.MainTargetID);
+        }
     }
 }
 
 class TidalWave(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.TidalWaveVisual, 48f, kind: Kind.DirForward);
 class WindSlash(BossModule module) : Components.SimpleAOEs(module, (uint)AID.WindSlashAOE, 8f);
-class Windwinder(BossModule module) : Components.Voidzone(module, 5f, m => m.Enemies((uint)OID.Twister).Where(a => !a.IsDead));
+class Windwinder(BossModule module) : Components.Voidzone(module, 5f, static m => Components.Voidzone.AliveActors(m, (uint)OID.Twister));
 
 abstract class CivilizationBuster(BossModule module, uint aid) : Components.SimpleAOEs(module, aid, new AOEShapeRect(62f, 7.5f));
 class CivilizationBuster1(BossModule module) : CivilizationBuster(module, (uint)AID.CivilizationBuster1);
@@ -116,7 +123,7 @@ class ArchaeotaniaStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.Fate, GroupID = 1432, NameID = 8234)]
+[ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "veyn (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.Fate, GroupID = 1432, NameID = 8234)]
 public class Archaeotania(WorldState ws, Actor primary) : BossModule(ws, primary, new(279, 249), new ArenaBoundsSquare(29))
 {
     protected override bool CheckPull() => base.CheckPull() && Raid.Player() is Actor player && (Center - player.Position).LengthSq() < 900f;

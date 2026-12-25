@@ -27,7 +27,7 @@ class MineSelfDetonate(BossModule module) : Components.SimpleAOEs(module, (uint)
 
 class Adds(BossModule module) : BossComponent(module)
 {
-    private Actor? Alphinaud => WorldState.Actors.FirstOrDefault(a => a.OID == 0x21AC);
+    private Actor? Alphinaud => WorldState.Actors.FirstMatching(a => a.OID == 0x21AC);
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
@@ -45,9 +45,13 @@ class Adds(BossModule module) : BossComponent(module)
                 e.Priority = 5;
             }
             else if (e.Actor.CastInfo?.Action.ID == (uint)AID.SelfDetonate)
+            {
                 e.Priority = 5;
+            }
             else
+            {
                 e.Priority = 0;
+            }
         }
     }
 }
@@ -69,13 +73,19 @@ class ImperialCenturionStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.Quest, GroupID = 68560, NameID = 4148)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.Quest, GroupID = 68560, NameID = 4148)]
 public class ImperialCenturion(WorldState ws, Actor primary) : BossModule(ws, primary, arena.Center, arena)
 {
     public static readonly ArenaBoundsCustom arena = new([new Ellipse(new(473.25f, 751.75f), 34, 21, 50, 140.Degrees())]);
 
     protected override void DrawEnemies(int pcSlot, Actor pc)
     {
-        Arena.Actors(WorldState.Actors.Where(x => !x.IsAlly));
+        foreach (var a in WorldState.Actors)
+        {
+            if (!a.IsAlly)
+            {
+                Arena.Actor(a);
+            }
+        }
     }
 }

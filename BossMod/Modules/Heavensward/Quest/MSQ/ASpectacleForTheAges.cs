@@ -15,7 +15,7 @@ public enum AID : uint
 class FlamingTizona(BossModule module) : Components.SimpleAOEs(module, (uint)AID.FlamingTizona, 6);
 class TheCurse(BossModule module) : Components.SimpleAOEs(module, (uint)AID.TheCurse, new AOEShapeDonutSector(2, 7, 90.Degrees()));
 
-class Demoralize(BossModule module) : Components.Voidzone(module, 4, m => m.Enemies(0x1E9FA8).Where(e => e.EventState != 7));
+class Demoralize(BossModule module) : Components.Voidzone(module, 4, static m => Components.Voidzone.ActiveEventObjects(m, 0x1E9FA8));
 class Tizona(BossModule module) : Components.Adds(module, (uint)OID.Tizona, 5);
 
 class FlameGeneralAldynnStates : StateMachineBuilder
@@ -30,5 +30,5 @@ class FlameGeneralAldynnStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.Quest, GroupID = 67775, NameID = 4739)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.Quest, GroupID = 67775, NameID = 4739)]
 public class FlameGeneralAldynn(WorldState ws, Actor primary) : BossModule(ws, primary, new(-35.75f, -205.5f), new ArenaBoundsCircle(15));

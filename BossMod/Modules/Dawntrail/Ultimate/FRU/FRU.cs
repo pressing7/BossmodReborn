@@ -1,14 +1,21 @@
 ﻿namespace BossMod.Dawntrail.Ultimate.FRU;
 
 sealed class P2QuadrupleSlap(BossModule module) : Components.TankSwap(module, (uint)AID.QuadrupleSlapFirst, (uint)AID.QuadrupleSlapFirst, (uint)AID.QuadrupleSlapSecond, default, 4.1d);
-sealed class P3Junction(BossModule module) : Components.CastCounter(module, (uint)AID.Junction);
+sealed class P3Junction : Components.RaidwideInstant
+{
+    public P3Junction(BossModule module) : base(module, (uint)AID.Junction)
+    {
+        Activation = WorldState.FutureTime(13.3d);
+    }
+}
+
 sealed class P3BlackHalo(BossModule module) : Components.CastSharedTankbuster(module, (uint)AID.BlackHalo, new AOEShapeCone(60f, 45f.Degrees())); // TODO: verify angle
 
 sealed class P4HallowedWings(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.HallowedWingsL, (uint)AID.HallowedWingsR], new AOEShapeRect(80f, 20f));
 
 sealed class P5ParadiseLost(BossModule module) : Components.CastCounter(module, (uint)AID.ParadiseLostP5AOE);
 
-[ModuleInfo(BossModuleInfo.Maturity.Verified, PrimaryActorOID = (uint)OID.BossP1, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1006, NameID = 9707, PlanLevel = 100)]
+[ModuleInfo(BossModuleInfo.Maturity.Verified, Contributors = "veyn (ported from upstream and modified by The Combat Reborn Team - Malediktus, LTS)", PrimaryActorOID = (uint)OID.BossP1, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1006, NameID = 9707, PlanLevel = 100)]
 public sealed class FRU : BossModule
 {
     public FRU(WorldState ws, Actor primary) : this(ws, primary, BuildArena()) { }

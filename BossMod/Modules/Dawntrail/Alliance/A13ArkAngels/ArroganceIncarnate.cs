@@ -5,7 +5,9 @@ sealed class ArroganceIncarnate(BossModule module) : Components.StackWithIcon(mo
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.ArroganceIncarnate)
+        {
             NumFinishedStacks = 0;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -16,6 +18,14 @@ sealed class ArroganceIncarnate(BossModule module) : Components.StackWithIcon(mo
             {
                 Stacks.Clear();
             }
+        }
+    }
+
+    public override void OnActorDeath(Actor actor)
+    {
+        if (actor.OID == (uint)OID.BossEV)
+        {
+            Stacks.Clear();
         }
     }
 }

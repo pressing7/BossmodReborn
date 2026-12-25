@@ -19,7 +19,9 @@ sealed class EngravementOfSoulsTethers(BossModule module) : Components.GenericBa
     {
         base.AddHints(slot, actor, hints);
         if (States[slot].TooClose)
+        {
             hints.Add("Stretch the tether!");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -27,11 +29,15 @@ sealed class EngravementOfSoulsTethers(BossModule module) : Components.GenericBa
         base.DrawArenaForeground(pcSlot, pc);
 
         foreach (var b in CurrentBaits)
+        {
             Arena.Actor(b.Source, Colors.Object, true);
+        }
 
         // TODO: consider drawing safespot based on configured strategy and mechanic order
         if (NumCasts == 0 && States[pcSlot] is var state && state.Source != null)
+        {
             Arena.AddLine(state.Source.Position, pc.Position, state.TooClose ? Colors.Danger : Colors.Safe);
+        }
     }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
@@ -120,10 +126,10 @@ sealed class EngravementOfSoulsTowers(BossModule module) : Components.GenericTow
         switch (spell.Action.ID)
         {
             case (uint)AID.UmbralAdvance:
-                AddTower(spell.LocXZ, true, true);
+                AddTower(spell.LocXZ, true, true, Module.CastFinishAt(spell));
                 break;
             case (uint)AID.AstralAdvance:
-                AddTower(spell.LocXZ, false, true);
+                AddTower(spell.LocXZ, false, true, Module.CastFinishAt(spell));
                 break;
         }
     }
@@ -146,7 +152,7 @@ sealed class EngravementOfSoulsTowers(BossModule module) : Components.GenericTow
         }
     }
 
-    private void AddTower(WPos pos, bool isLight, bool realCast)
+    private void AddTower(WPos pos, bool isLight, bool realCast, DateTime activation = default)
     {
         if (realCast != CastsStarted)
         {
@@ -162,6 +168,6 @@ sealed class EngravementOfSoulsTowers(BossModule module) : Components.GenericTow
             }
         }
 
-        Towers.Add(new(pos, 3f, forbiddenSoakers: _globallyForbidden | (isLight ? _lightForbidden : _darkForbidden)));
+        Towers.Add(new(pos, 3f, forbiddenSoakers: _globallyForbidden | (isLight ? _lightForbidden : _darkForbidden), activation: activation));
     }
 }

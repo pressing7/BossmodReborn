@@ -12,16 +12,27 @@ sealed class ShiningBladeKnockback(BossModule module) : Components.SimpleKnockba
         var movements = CalculateMovements(slot, actor);
         var count = movements.Count;
         if (count == 0)
+        {
             return;
+        }
+
         for (var i = 0; i < count; ++i)
         {
             var e = movements[i];
             if (!Arena.InBounds(e.to))
+            {
                 hints.Add("About to be knocked into wall!");
-            if (_tears.InRadius(e.to, _tearRadius).Any())
+            }
+
+            if (_tears.AnyInRadius(e.to, _tearRadius))
+            {
                 hints.Add("About to be knocked into tear!");
+            }
+
             if (_dirToAdelphel.Dot(e.to - Arena.Center) > 0)
+            {
                 hints.Add("Aim away from boss!");
+            }
         }
     }
 
@@ -30,9 +41,14 @@ sealed class ShiningBladeKnockback(BossModule module) : Components.SimpleKnockba
     {
         var count = _tears.Count;
         if (count == 0)
+        {
             return;
+        }
+
         for (var i = 0; i < count; ++i)
+        {
             Arena.ZoneCircle(_tears[i].Position, _tearRadius, Colors.AOE);
+        }
     }
 }
 
@@ -49,16 +65,23 @@ sealed class ShiningBladeFlares(BossModule module) : Components.GenericAOEs(modu
     {
         var count = _flares.Count;
         if (count == 0)
+        {
             return [];
+        }
 
         var max = count > 7 ? 7 : count;
         var aoesLen = max;
         if (_aoesBuffer.Length < aoesLen)
+        {
             _aoesBuffer = new AOEInstance[aoesLen];
+        }
+
         var aoes = _aoesBuffer;
 
         for (var i = 0; i < max; ++i)
+        {
             aoes[i] = new(_shape, (Arena.Center + _flares[i]).Quantized()); // TODO: activation
+        }
 
         return aoes.AsSpan(0, aoesLen);
     }
@@ -66,12 +89,17 @@ sealed class ShiningBladeFlares(BossModule module) : Components.GenericAOEs(modu
     public override void OnActorPlayActionTimelineEvent(Actor actor, ushort id)
     {
         if (actor.OID != (uint)OID.SerAdelphel || id != 0x1E43 || _flares.Count > 0)
+        {
             return;
+        }
 
         // add first flare at boss position; we can't determine direction yet
         var bossOffset = actor.Position - Arena.Center;
         if (!Utils.AlmostEqual(bossOffset.LengthSq(), Arena.Bounds.Radius * Arena.Bounds.Radius, 1f))
+        {
             ReportError("Unexpected boss position");
+        }
+
         _flares.Add(bossOffset);
     }
 
@@ -108,13 +136,16 @@ sealed class ShiningBladeFlares(BossModule module) : Components.GenericAOEs(modu
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             _flares.RemoveAt(0);
+        }
     }
 }
 
 sealed class ShiningBladeExecution(BossModule module) : Components.CastCounter(module, (uint)AID.Execution)
 {
     private Actor? _target;
+    private readonly DateTime _activation = module.WorldState.FutureTime(7.9d);
 
     private const float _executionRadius = 5f;
 
@@ -123,12 +154,30 @@ sealed class ShiningBladeExecution(BossModule module) : Components.CastCounter(m
         if (_target == actor)
         {
             if (Raid.WithoutSlot(false, true, true).AnyInRadiusExcluding(_target, _executionRadius))
+            {
                 hints.Add("GTFO from raid!");
+            }
         }
         else if (_target != null)
         {
             if (actor.Position.InCircle(_target.Position, _executionRadius))
+            {
                 hints.Add("GTFO from tank!");
+            }
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_target == null)
+        {
+            return;
+        }
+
+        hints.AddPredictedDamage(BitMask.Build(Raid.FindSlot(_target.InstanceID)), _activation, AIHints.PredictedDamageType.Tankbuster);
+        if (_target != actor)
+        {
+            hints.AddForbiddenZone(new SDCircle(_target.Position, _executionRadius), _activation);
         }
     }
 
@@ -140,7 +189,9 @@ sealed class ShiningBladeExecution(BossModule module) : Components.CastCounter(m
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (_target != null)
+        {
             Arena.ZoneCircleOutline(_target.Position, _executionRadius);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)

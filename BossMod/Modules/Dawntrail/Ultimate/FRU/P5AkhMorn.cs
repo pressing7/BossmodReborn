@@ -30,18 +30,42 @@ sealed class P5AkhMorn(BossModule module) : Components.UniformStackSpread(module
                 }
             }
             if (targetL != null)
+            {
                 AddStack(targetL, _activation);
+            }
+
             if (targetR != null)
+            {
                 AddStack(targetR, _activation);
+            }
         }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        FRUPredictedDamage.AddStackSpread(hints, Module, this);
         if (Source != null && _leftSoakers.Any() && _fulgent?.NumCasts > 6)
         {
             var dir = Source.Rotation + (_leftSoakers[slot] ? -45f : 45f).Degrees(); // note that left group go to boss right!
-            hints.AddForbiddenZone(new SDInvertedCircle(Source.Position + 5f * dir.ToDirection(), 1f), _activation);
+            hints.AddForbiddenZone(new SDInvertedCircle(Source.Position + 7f * dir.ToDirection(), 1f), _activation);
+        }
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+        if (_config.UseNAUR && Source != null && _leftSoakers.Any())
+        {
+            hints.Add($"NAUR: Akh Morn, {(_leftSoakers[slot] ? "G1 left" : "G2 right")} facing the boss", false);
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (_config.UseNAUR && Source != null && _leftSoakers.Any() && _fulgent?.NumCasts > 6)
+        {
+            FRUNaur.DrawSpot(Arena, Source.Position + 5f * (Source.Rotation + (_leftSoakers[pcSlot] ? -45f : 45f).Degrees()).ToDirection());
         }
     }
 
@@ -51,14 +75,18 @@ sealed class P5AkhMorn(BossModule module) : Components.UniformStackSpread(module
         {
             Source = caster;
             _activation = Module.CastFinishAt(spell, 0.1d);
-            foreach (var (slot, group) in _config.P5AkhMornAssignments.Resolve(Raid))
+            foreach (var (slot, group) in _config.AkhMornAssignments.Resolve(Raid))
+            {
                 _leftSoakers[slot] = group == 0;
+            }
         }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.AkhMornPandoraAOE1 or (uint)AID.AkhMornPandoraAOE2)
+        {
             Source = null;
+        }
     }
 }

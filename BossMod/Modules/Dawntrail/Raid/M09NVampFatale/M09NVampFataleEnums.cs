@@ -2,13 +2,13 @@
 
 public enum OID : uint
 {
-    VampFatale = 0x4ADC,
+    VampFatale = 0x4ADC, // R4.000, x?
     VampetteFatale = 0x4C2E, // R1.200, x0 (spawn during fight)
     Coffinmaker = 0x4ADD, // R10.000, x0 (spawn during fight)
     FatalFlail = 0x4ADE, // R3.000, x0 (spawn during fight)
     Neckbiter = 0x4AE5, // R3.000, x0 (spawn during fight)
     Coffinmaker1 = 0x4AE6, // R1.000, x0 (spawn during fight)
-    Helper = 0x233C
+    Helper = 0x233C // R0.500, x?, Helper type
 }
 public enum AID : uint
 {
@@ -72,6 +72,12 @@ public enum AID : uint
     FinaleFatale3 = 45891, // Helper->self, no cast, range 60 circle
 
     BarbedBurst = 45885, // 4ADE->self, 16.0s cast, range 60 circle
+}
+
+public enum SID : uint
+{
+    BlastBeat = 1957, // none->VampetteFatale, extra=0x25/0x33/0x37
+    Satisfied = 4727, // none->VampFatale, extra=0x1/0x2
 }
 
 public enum IconID : uint

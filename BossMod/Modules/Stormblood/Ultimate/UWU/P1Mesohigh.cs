@@ -15,6 +15,30 @@ abstract class Mesohigh(BossModule module) : Components.CastCounter(module, (uin
         }
     }
 
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        BitMask targets = default;
+        var count = Sisters.Count;
+        for (var i = 0; i < count; ++i)
+        {
+            AddTarget(Sisters[i], ref targets);
+        }
+        AddTarget(Module.PrimaryActor, ref targets);
+
+        if (targets.Any())
+        {
+            hints.AddPredictedDamage(targets, Activation);
+        }
+
+        void AddTarget(Actor source, ref BitMask mask)
+        {
+            if (source.Tether.ID == (uint)TetherID.Mesohigh)
+            {
+                mask.Set(Raid.FindSlot(source.Tether.Target));
+            }
+        }
+    }
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         var count = Sisters.Count;
@@ -58,6 +82,7 @@ sealed class P1Mesohigh(BossModule module) : Mesohigh(module)
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.AddAIHints(slot, actor, assignment, hints);
         if (Sisters.Count != 2)
         {
             return;
@@ -96,9 +121,10 @@ sealed class P1Mesohigh(BossModule module) : Mesohigh(module)
     private Actor? DpsInterceptor()
     {
         var assignments = _roles.AssignmentsPerSlot(WorldState.Party);
+        var east = _config.MesohighEast(WorldState.Party);
         for (var i = 0; i < assignments.Length; ++i)
         {
-            if (assignments[i] == _config.P1MesohighEast && Raid[i] is { } preferred && ThermalLowStacks(preferred) == 1)
+            if (assignments[i] == east && Raid[i] is { } preferred && ThermalLowStacks(preferred) == 1)
             {
                 return preferred;
             }
@@ -127,6 +153,7 @@ sealed class P4Mesohigh(BossModule module) : Mesohigh(module)
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
+        base.AddAIHints(slot, actor, assignment, hints);
         if (!EnableHints)
         {
             return;

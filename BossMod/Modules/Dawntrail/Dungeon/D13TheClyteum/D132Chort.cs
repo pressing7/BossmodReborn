@@ -2,8 +2,8 @@ namespace BossMod.Dawntrail.Dungeon.D13TheClyteum.D132Chort;
 
 public enum OID : uint
 {
-    Chort = 0x4C3F,
-    Helper = 0x233C,
+    Chort = 0x4C3F, // R=5.000
+    Helper = 0x233C, // R=0.500
 }
 
 public enum AID : uint
@@ -21,6 +21,8 @@ public enum AID : uint
     MortifyingFlesh2 = 48876, // Helper->self, 3.0s cast, range 40 width 16 rect //From outside arena.  rect across whole arena
     MortifyingFlesh3 = 48869, // Chort->self, 5.0s cast, single-target
     MortifyingFlesh4 = 48872, // Chort->self, no cast, single-target
+    MortifyingFlesh5 = 48868, // Chort->self, 5.0s cast, single-target
+    MortifyingFlesh6 = 48870, // Chort->self, 5.0s cast, single-target
 
     BodyweightExorcism = 48877, // Chort->self, no cast, single-target
     BodyweightExorcism1 = 48878, // Helper->self, 2.8s cast, range 20 circle : knockback from center
@@ -71,13 +73,17 @@ sealed class BodyweightTower(BossModule module) : Components.CastTowers(module, 
         var towers = CollectionsMarshal.AsSpan(Towers);
         var len = towers.Length;
         if (len <= 1)
+        {
             return towers;
+        }
         // Only expose the next tower (earliest activation) so the AI soaks in sequence rather than rushing to the closest one.
         var nextIdx = 0;
         for (var i = 1; i < len; ++i)
         {
             if (towers[i].Activation < towers[nextIdx].Activation)
+            {
                 nextIdx = i;
+            }
         }
         return towers.Slice(nextIdx, 1);
     }

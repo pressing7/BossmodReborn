@@ -9,17 +9,32 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
     private readonly Actor?[] _dollsByAssignment = new Actor?[8];
     private bool _haveDollAssignments;
 
-    private readonly GroupAssignmentFourUnique _assignment = Service.Config.Get<TEAConfig>().P1DollAssignments;
+    private readonly GroupAssignmentFourUnique _assignment = Service.Config.Get<TEAConfig>().DollAssignments;
     private readonly bool _forbidDolls = Service.Config.Get<TEAConfig>().P1DollPullSafety;
 
     private const float _exhaustRadius = 8.8f;
 
-    private IEnumerable<Actor> ActiveDolls => _dolls.Where(d => d.IsTargetable && !d.IsDead);
-    public bool Active => ActiveDolls.Any();
+    private List<Actor> ActiveDolls
+    {
+        get
+        {
+            var result = new List<Actor>(_dolls.Count);
+            for (var i = 0; i < _dolls.Count; ++i)
+            {
+                var d = _dolls[i];
+                if (d.IsTargetable && !d.IsDead)
+                {
+                    result.Add(d);
+                }
+            }
+            return result;
+        }
+    }
+    public bool Active => _dolls.Exists(d => d.IsTargetable && !d.IsDead);
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (NumExhausts < 2 && ActiveDolls.InRadius(actor.Position, _exhaustRadius).Count() > 1)
+        if (NumExhausts < 2 && ActiveDolls.CountInRadius(actor.Position, _exhaustRadius) > 1)
         {
             hints.Add("GTFO from exhaust intersection");
         }
@@ -31,7 +46,6 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
         {
             if (hints.FindEnemy(t) is AIHints.Enemy enemy)
             {
-                enemy.ForbidDOTs = true;
                 if (enemy.Actor.PendingHPRatio < 0.25f)
                 {
                     enemy.Priority = AIHints.Enemy.PriorityForbidden;
@@ -41,9 +55,13 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
                 if (_haveDollAssignments)
                 {
                     if (_dollsByAssignment[slot] == t)
+                    {
                         enemy.Priority = 1;
+                    }
                     else if (_forbidDolls)
+                    {
                         enemy.Priority = AIHints.Enemy.PriorityForbidden;
+                    }
                 }
             }
         }
@@ -58,13 +76,19 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
             Arena.Actor(doll, isMine ? Colors.Enemy : Colors.Object);
 
             if (NumExhausts < 2)
+            {
                 Arena.ZoneCircleOutline(doll.Position, _exhaustRadius);
+            }
 
             var tether = WorldState.Actors.Find(doll.Tether.Target);
             if (tether != null)
+            {
                 Arena.AddLine(doll.Position, tether.Position);
+            }
             else if (isMine)
+            {
                 Arena.ZoneCircleOutline(doll.Position, 1.5f, Colors.Safe);
+            }
         }
     }
 
@@ -86,28 +110,50 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
 
     public override void OnActorTargetable(Actor actor)
     {
-        if (actor.OID == (uint)OID.JagdDoll)
+        if (actor.OID == (uint)OID.JagdDoll && !_haveDollAssignments && ActiveDolls.Count == 4)
         {
-            _dolls.Add(actor);
-            if (_dolls.Count == 4)
-                AssignDolls();
+            AssignDolls();
         }
     }
 
     private void AssignDolls()
     {
         if (!_assignment.Validate())
+        {
             return;
+        }
 
-        var pairs = _assignment.Resolve(Raid).ToList();
+        var pairs = _assignment.Resolve(Raid);
         if (pairs.Count == 0)
+        {
             return;
+        }
 
         var rages = Module.Enemies((uint)OID.LiquidRage);
-        var ragesPos = rages.Select(r => r.Position).Aggregate((a, b) => new WPos(a.X + b.X, a.Z + b.Z));
-        var average = new WPos(ragesPos.X / 3f, ragesPos.Z / 3f);
-        var south = rages.MinBy(r => r.DistanceToPoint(average));
-        var relSouth = (south!.Position - Arena.Center).ToAngle();
+        if (rages.Count == 0)
+        {
+            return;
+        }
+
+        float sumX = 0f, sumZ = 0f;
+        for (var i = 0; i < rages.Count; ++i)
+        {
+            sumX += rages[i].Position.X;
+            sumZ += rages[i].Position.Z;
+        }
+        var average = new WPos(sumX / rages.Count, sumZ / rages.Count);
+        var south = rages[0];
+        var southDist = south.DistanceToPoint(average);
+        for (var i = 1; i < rages.Count; ++i)
+        {
+            var dist = rages[i].DistanceToPoint(average);
+            if (dist < southDist)
+            {
+                southDist = dist;
+                south = rages[i];
+            }
+        }
+        var relSouth = (south.Position - Arena.Center).ToAngle();
 
         _haveDollAssignments = true;
 
@@ -128,7 +174,9 @@ sealed class P1JagdDolls(BossModule module) : BossComponent(module)
         foreach (var (slot, ass) in pairs)
         {
             if (ass is >= 0 and < 4)
+            {
                 _dollsByAssignment[slot] = dolls[ass];
+            }
         }
     }
 }

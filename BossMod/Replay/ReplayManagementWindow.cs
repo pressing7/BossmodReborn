@@ -1,44 +1,63 @@
-﻿using BossMod.Autorotation;
+using BossMod.Autorotation;
+using BossMod.RebornUI;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Dalamud.Interface;
 using Dalamud.Interface.ImGuiFileDialog;
-using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
 using Lumina.Excel.Sheets;
+using RebornMaterial;
 using System.Diagnostics;
 using System.IO;
 
 namespace BossMod;
 
-public sealed class ReplayManagementWindow : UIWindow
+public sealed class ReplayManagementWindow : RebornPanelWindow
 {
     private readonly WorldState _ws;
     private readonly DirectoryInfo _defaultLogDir;
     private DirectoryInfo _logDir;
     private static readonly ReplayManagementConfig _config = Service.Config.Get<ReplayManagementConfig>();
     private readonly ReplayManager _manager;
+    private readonly ReplayUploader _uploader;
+    private readonly ReplayLibrary _library;
     private readonly EventSubscriptions _subscriptions;
     private readonly BossModuleManager _bmm;
     private ReplayRecorder? _recorder;
-    private string? _lastRecordedLogPath;
     private string _message = "";
     private bool _recordingManual; // recording was started manually, and so should not be stopped automatically
-    private bool _recordingDuty; // recording was started automatically because we've entered duty
-    private int _recordingActiveModules; // recording was started automatically, because we've activated N modules
+    private readonly HashSet<BossModule> _active = [];
+    private readonly Dictionary<BossModule, EventSubscription> _listeners = [];
+    private readonly ReplayArchive _archive = new();
+    private RecordingSession? _session;
+    private ReplayDuty _duty;
+    private uint _territory;
+    private uint _pendingCompletion;
+    private readonly AutoRecording _auto = new();
+    private bool _combat;
     private readonly FileDialogManager _folderDialog = new();
     private string _lastErrorMessage = "";
     private DalamudLinkPayload? _startLinkPayload;
     private DalamudLinkPayload? _uploadLinkPayload;
     private DalamudLinkPayload? _disableAlertLinkPayload;
 
-    private const string _windowID = "###Replay recorder";
+    private static readonly WindowSizeConstraints _constraints = new()
+    {
+        MinimumSize = new(420f, 320f),
+        MaximumSize = new(5000f, 5000f),
+    };
 
-    public ReplayManagementWindow(WorldState ws, BossModuleManager bmm, RotationDatabase rotationDB, DirectoryInfo logDir) : base(_windowID, false, new(300f, 200f))
+    public ReplayManagementWindow(WorldState ws, BossModuleManager bmm, PlanDatabase plans, DirectoryInfo logDir) : base("Replay Management###Replay recorder", "BMR - Replay Management", new(680f, 580f), _constraints)
     {
         _ws = ws;
         _defaultLogDir = logDir;
         _logDir = string.IsNullOrEmpty(_config.ReplayFolder) ? _defaultLogDir : new DirectoryInfo(_config.ReplayFolder);
-        _manager = new(rotationDB, _logDir.FullName);
+        _manager = new(plans, _logDir.FullName);
+        _uploader = new(() => _logDir, () => _recorder?.LogPath);
+        Service.ReplayUploader = _uploader;
+        _library = new(() => _logDir, _manager.Open);
+        Service.ReplayLibrary = _library;
         _bmm = bmm;
         _subscriptions = new
         (
@@ -48,12 +67,27 @@ public sealed class ReplayManagementWindow : UIWindow
                 UpdateLogDirectory();
             }),
             _ws.CurrentZoneChanged.Subscribe(op => OnZoneChange(op.CFCID)),
+            _ws.FrameStarted.Subscribe(_ => Tick()),
+            _ws.DirectorUpdate.Subscribe(OnDirectorUpdate),
+            _ws.Actors.InCombatChanged.Subscribe(actor =>
+            {
+                if (actor == _ws.Party.Player())
+                    OnCombat(actor.InCombat);
+            }),
+            _ws.Client.ActiveFateChanged.Subscribe(op => _session?.OnFate(op.Value.ID)),
+            _bmm.ModuleLoaded.Subscribe(Watch),
+            _bmm.ModuleUnloaded.Subscribe(Unwatch),
+            _bmm.ModuleCrashed.Subscribe((m, _) => _session?.Fault(m, null, true)),
             _bmm.ModuleActivated.Subscribe(OnModuleActivation),
             _bmm.ModuleDeactivated.Subscribe(OnModuleDeactivation)
         );
-        if (!OnZoneChange(_ws.CurrentCFCID))
+        Service.DutyState.DutyCompleted += OnDutyCompleted;
+        OnZoneChange(_ws.CurrentCFCID);
+        foreach (var module in _bmm.LoadedModules)
         {
-            UpdateTitle();
+            Watch(module);
+            if (module.StateMachine.ActiveState != null)
+                OnModuleActivation(module);
         }
 
         RespectCloseHotkey = false;
@@ -61,9 +95,23 @@ public sealed class ReplayManagementWindow : UIWindow
 
     protected override void Dispose(bool disposing)
     {
-        _recorder?.Dispose();
+        Service.DutyState.DutyCompleted -= OnDutyCompleted;
+        FinishRecording(false);
+        _archive.Dispose();
+        foreach (var listener in _listeners.Values)
+            listener.Dispose();
         _subscriptions.Dispose();
         _manager.Dispose();
+        if (Service.ReplayUploader == _uploader)
+        {
+            Service.ReplayUploader = null;
+        }
+        _uploader.Dispose();
+        if (Service.ReplayLibrary == _library)
+        {
+            Service.ReplayLibrary = null;
+        }
+        _library.Dispose();
         if (_startLinkPayload != null)
         {
             Service.ChatGui.RemoveChatLinkHandler(0u);
@@ -93,83 +141,112 @@ public sealed class ReplayManagementWindow : UIWindow
 
     public override void PreOpenCheck() => _manager.Update();
 
-    public override void Draw()
+    protected override string Title => Loc.T("Replay Management");
+
+    protected override (string Text, Vector4? Color) Status
+        => IsRecording() ? (Loc.T("Recording"), M3.Scheme.Error) : (Loc.T("Idle"), null);
+
+    protected override void DrawContents()
     {
-        if (ImGui.Button(!IsRecording() ? "Start recording" : "Stop recording"))
+        using (M3Card.Begin("replay_recording", Loc.T("Recording"), FontAwesomeIcon.Video))
         {
-            if (!IsRecording())
+            var recording = IsRecording();
+            var flow = new M3Flow();
+            if (ReplayManager.ActionButton(ref flow, "##record", recording ? Loc.T("Stop recording") : Loc.T("Start recording"),
+                    recording ? M3ButtonStyle.Tonal : M3ButtonStyle.Filled, recording ? FontAwesomeIcon.Stop : FontAwesomeIcon.Circle))
             {
-                StartRecording("", true);
+                if (recording)
+                {
+                    StopRecording();
+                }
+                else
+                {
+                    StartRecording("", true);
+                    _lastErrorMessage = IsRecording() ? "" : Loc.T("Could not start recording. Check the replay folder and try again.");
+                }
             }
-            else
+
+            if (ReplayManager.ActionButton(ref flow, "##select_replay_folder", Loc.T("Select folder"), M3ButtonStyle.Outlined, FontAwesomeIcon.Folder))
             {
-                StopRecording();
-            }
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("Select replay folder"))
-        {
-            _folderDialog.OpenFolderDialog(
-                "Select replay folder",
-                (success, path) =>
+                _folderDialog.OpenFolderDialog(Loc.T("Select replay folder"), (success, path) =>
                 {
                     if (success)
                     {
+                        _lastErrorMessage = "";
                         _config.ReplayFolder = path;
                         _config.Modified.Fire();
                     }
-                },
-                _config.ReplayFolder
-            );
-        }
+                }, _logDir.FullName);
+            }
 
-        _folderDialog.Draw();
-        if (_recorder != null)
-        {
-            ImGui.InputText("###msg", ref _message, 1024);
-            ImGui.SameLine();
-            if (ImGui.Button("Add log marker") && _message.Length > 0)
+            if (ReplayManager.ActionButton(ref flow, "##open_replay_folder", Loc.T("Open folder"), M3ButtonStyle.Text, FontAwesomeIcon.FolderOpen))
             {
-                _ws.Execute(new WorldState.OpUserMarker(_message));
-                _message = "";
+                _lastErrorMessage = OpenDirectory(_logDir);
+            }
+
+            M3Text.Draw(_logDir.FullName, M3TextStyle.Muted, wrap: true);
+
+            if (IsRecording())
+            {
+                M3Widgets.Divider();
+                var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
+                M3Widgets.TextField("##log_marker", Loc.T("Log marker"), ref _message, width, 1024);
+                if (M3Widgets.Button("##add_log_marker", Loc.T("Add marker"), M3ButtonStyle.Tonal, FontAwesomeIcon.Tag, enabled: _message.Length > 0))
+                {
+                    _ws.Execute(new WorldState.OpUserMarker(_message));
+                    _message = "";
+                }
+            }
+
+            if (_lastErrorMessage.Length > 0)
+            {
+                M3Widgets.Banner("##replay_folder_error", _lastErrorMessage, M3Severity.Error, FontAwesomeIcon.ExclamationCircle);
             }
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button("Open replay folder") && _logDir != null)
-        {
-            _lastErrorMessage = OpenDirectory(_logDir);
-        }
-
-        if (_lastErrorMessage.Length > 0)
-        {
-            ImGui.SameLine();
-            using var color = ImRaii.PushColor(ImGuiCol.Text, Colors.TextColor3);
-            ImGui.TextUnformatted(_lastErrorMessage);
-        }
-
-        ImGui.Separator();
+        _folderDialog.Draw();
         _manager.Draw();
     }
 
     public bool IsRecording() => _recorder != null;
 
-    public override void OnClose() => SetVisible(false);
-
-    private void UpdateTitle() => WindowName = $"Replay recording: {(_recorder != null ? "in progress..." : "idle")}{_windowID}";
-
-    public bool ShouldAutoRecord => _config.AutoRecord && (_config.AutoARR || !Service.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.DutyRecorderPlayback]);
-
-    private bool OnZoneChange(uint cfcId)
+    public override void OnClose()
     {
-        if (_config.ImportantDutyAlert && IsImportantDuty(cfcId) && !ShouldAutoRecord)
+        SetVisible(false);
+        base.OnClose();
+    }
+
+    public bool ShouldAutoRecord => _config.AutoRecord2 && (_config.AutoARR || !Service.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.DutyRecorderPlayback]);
+
+    private void OnZoneChange(uint cfcId)
+    {
+        var changed = _duty.Id != cfcId || _territory != _ws.CurrentZone;
+        if (!changed)
+            return;
+        if (_recordingManual && _session != null)
+            _session.Mixed = true;
+        else
+            FinishRecording();
+
+        _duty = ReplayDuty.Get(cfcId);
+        _territory = _ws.CurrentZone;
+        _auto.Reset();
+        _combat = false;
+        _pendingCompletion = 0;
+        _active.Clear();
+        foreach (var listener in _listeners.Values)
+            listener.Dispose();
+        _listeners.Clear();
+        UpdateAutomatic();
+        if (_config.ImportantDutyAlert && _duty.Missing && !IsRecording())
         {
             _startLinkPayload ??= Service.ChatGui.AddChatLinkHandler(0u, (id, str) =>
             {
                 if (id == default)
                 {
                     StartRecording("", true);
-                    Service.ChatGui.Print("[BMR] Replay recording started");
+                    if (IsRecording())
+                        Service.ChatGui.Print("[BMR] Replay recording started");
                 }
             });
             _disableAlertLinkPayload ??= Service.ChatGui.AddChatLinkHandler(2u, (id, str) =>
@@ -198,135 +275,97 @@ public sealed class ReplayManagementWindow : UIWindow
                 .Build();
             Service.ChatGui.Print(seString);
         }
-        if (!ShouldAutoRecord || _recordingManual)
-        {
-            return false; // don't care
-        }
-
-        var isDuty = cfcId != 0u;
-        if (_recordingDuty == isDuty)
-        {
-            return false; // don't care
-        }
-
-        _recordingDuty = isDuty;
-
-        if (isDuty && !IsRecording())
-        {
-            StartRecording("");
-            return true;
-        }
-
-        if (!isDuty && _recordingActiveModules <= 0 && IsRecording())
-        {
-            StopRecording();
-            return true;
-        }
-
-        return false;
     }
 
-    private static readonly Dictionary<uint, bool> StaticDutyImportance = GenerateStaticDutyMap();
-
-    private static Dictionary<uint, bool> GenerateStaticDutyMap()
+    private void Watch(BossModule module)
     {
-        var map = new Dictionary<uint, bool>();
-
-        uint[] alwaysImportantDuties =
-        [
-            280u, 539u, 694u, 788u, 908u,
-            1006u, 700u, 736u, 779u, 878u,
-            879u, 946u, 947u, 979u, 980u,
-            801u, 807u, 809u, 811u, 873u,
-            877u, 881u, 884u, 937u, 939u,
-            941u, 943u, 993u, 1060u, 819u,
-            909u, 688u, 745u, 268u, 276u,
-            586u
-        ];
-        for (var i = 0; i < alwaysImportantDuties.Length; ++i)
-        {
-            map[alwaysImportantDuties[i]] = true;
-        }
-
-        // ignored duties
-        uint[] alwaysIgnoredDuties = [0u, 650u, 127u, 130u, 195u, 756u, 180u, 701u, 473u, 721u, 1065u];
-        for (var i = 0; i < alwaysIgnoredDuties.Length; ++i)
-        {
-            map[alwaysIgnoredDuties[i]] = false;
-        }
-
-        static void AddRange(Dictionary<uint, bool> dict, uint start, uint end)
-        {
-            for (var i = start; i <= end; ++i)
-            {
-                dict[i] = false;
-            }
-        }
-
-        AddRange(map, 197u, 199u); // lord of verminion
-        AddRange(map, 481u, 535u); // chocobo races
-        AddRange(map, 552u, 579u); // lord of verminion
-        AddRange(map, 599u, 608u); // hidden gorge + leap of faith
-        AddRange(map, 640u, 645u); // air force one + mahjong
-        AddRange(map, 705u, 713u); // leap of faith
-        AddRange(map, 730u, 734u); // ocean fishing
-        AddRange(map, 766u, 775u); // mahjong + ocean fishing
-        AddRange(map, 835u, 843u); // crystalline conflict
-        AddRange(map, 847u, 864u); // crystalline conflict
-        AddRange(map, 912u, 923u); // crystalline conflict
-        AddRange(map, 927u, 935u); // leap of faith
-        AddRange(map, 952u, 957u); // ocean fishing
-        AddRange(map, 967u, 978u); // crystalline conflict
-        AddRange(map, 1012u, 1014u); // tutorial
-        AddRange(map, 1046u, 1057u); // crystalline conflict
-        AddRange(map, 1080u, 1083u); // frontline, air force one
-        AddRange(map, 1098u, 1100u); // ocean fishing
-        AddRange(map, 1102u, 1113u); // crystalline conflict
-
-        // check modules for WIP and non existing
-        foreach (var module in BossModuleRegistry.RegisteredModules.Values)
-        {
-            if (module.Maturity != BossModuleInfo.Maturity.WIP)
-            {
-                var id = module.GroupID;
-                if (!map.ContainsKey(id))
-                {
-                    map[id] = false;
-                }
-            }
-        }
-
-        return map;
+        if (module is DemoModule || _listeners.ContainsKey(module))
+            return;
+        _listeners.Add(module, module.Error.Subscribe((m, component, _) => _session?.Fault(m, component, false)));
     }
 
-    private bool IsImportantDuty(uint cfcId) => !StaticDutyImportance.TryGetValue(cfcId, out var isImportant) || isImportant;
-
-    private void OnModuleActivation(BossModule m)
+    private void Unwatch(BossModule module)
     {
-        if (!ShouldAutoRecord || _recordingManual)
-        {
-            return; // don't care
-        }
-
-        ++_recordingActiveModules;
-        if (!IsRecording())
-        {
-            StartRecording($"{m.GetType().Name}-");
-        }
+        if (_listeners.Remove(module, out var listener))
+            listener.Dispose();
+        OnModuleDeactivation(module);
     }
 
-    private void OnModuleDeactivation(BossModule m)
+    private void OnModuleActivation(BossModule module)
     {
-        if (!ShouldAutoRecord || _recordingManual || _recordingActiveModules <= 0)
-        {
-            return; // don't care
-        }
+        if (module is DemoModule || !_active.Add(module))
+            return;
+        if (_active.Count == 1)
+            _session?.Module(true);
+        if (_duty.Id == 0)
+            UpdateAutomatic(module);
+    }
 
-        --_recordingActiveModules;
-        if (_recordingActiveModules <= 0 && !_recordingDuty && IsRecording())
+    private void OnModuleDeactivation(BossModule module)
+    {
+        if (!_active.Remove(module) || _active.Count > 0)
+            return;
+        _session?.Module(false);
+        if (_duty.Id == 0)
+            UpdateAutomatic();
+    }
+
+    private void OnDutyCompleted(Dalamud.Game.DutyState.IDutyStateEventArgs args)
+        => System.Threading.Interlocked.Exchange(ref _pendingCompletion, args.ContentFinderCondition.RowId);
+
+    private void OnDirectorUpdate(WorldState.OpDirectorUpdate op)
+    {
+        if (op.UpdateID == 0x40000005)
+            _session?.Wipe();
+        if (op.UpdateID == 0x40000003)
+            Complete();
+    }
+
+    private void Complete()
+    {
+        if (!_duty.CanClear)
+            return;
+        _auto.Complete(_ws.CurrentTime);
+        _session?.Complete();
+    }
+
+    private void UpdateAutomatic(BossModule? module = null)
+    {
+        if (_recordingManual)
+            return;
+        var record = _auto.ShouldRecord(_duty, _ws.CurrentTime, ShouldAutoRecord, _combat, _active.Count > 0, IsRecording());
+        if (record && !IsRecording())
+            StartRecording(module == null ? "" : $"{module.GetType().Name}-");
+        else if (!record && IsRecording())
+            FinishRecording();
+    }
+
+    private void OnCombat(bool combat)
+    {
+        if (_combat == combat)
+            return;
+        _combat = combat;
+        _session?.Combat(combat);
+        if (_duty.Field)
+            UpdateAutomatic();
+    }
+
+    private void Tick()
+    {
+        if (System.Threading.Volatile.Read(ref _pendingCompletion) != 0)
         {
-            StopRecording();
+            var completed = System.Threading.Interlocked.Exchange(ref _pendingCompletion, 0);
+            if (completed != 0 && completed == _duty.Id)
+                Complete();
         }
+        if (_listeners.Count > _bmm.LoadedModules.Count)
+        {
+            foreach (var module in _listeners.Keys)
+                if (!_bmm.LoadedModules.Contains(module))
+                    Unwatch(module);
+        }
+        OnCombat(_ws.Party.Player()?.InCombat == true);
+        UpdateAutomatic();
     }
 
     public void StartRecording(string prefix, bool manual = false)
@@ -336,65 +375,67 @@ public sealed class ReplayManagementWindow : UIWindow
             return; // already recording
         }
 
-        if (manual)
+        try
         {
-            _recordingManual = true;
+            _logDir.Create();
         }
-
-        _logDir.Create();
-
-        // if there are too many replays, delete oldest
-        if (_config.MaxReplays > 0)
+        catch (Exception ex)
         {
-            try
-            {
-                var replays = _logDir.GetFiles("*.log");
-                var excess = replays.Length - _config.MaxReplays + 1; // leave space for the recording about to be created
-                if (excess > 0)
-                {
-                    Array.Sort(replays, static (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
-                    for (var i = 0; i < excess; ++i)
-                    {
-                        replays[i].Delete();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Service.Log($"Failed to delete old replays: {ex}");
-            }
+            _auto.Suppress();
+            Service.Log($"Failed to create the replay folder: {ex}");
+            return;
         }
 
         try
         {
             _recorder = new(_ws, _config.WorldLogFormat, true, _logDir, prefix + GetPrefix(), _config.Anonymize);
+            _recordingManual = manual;
+            _session = new(_ws, _duty);
+            if (_combat)
+                _session.Combat(true);
+            if (_active.Count > 0)
+                _session.Module(true);
         }
         catch (Exception ex)
         {
+            _auto.Suppress();
             Service.Log($"Failed to start recording: {ex}");
         }
-
-        UpdateTitle();
     }
 
     public void StopRecording()
     {
-        _lastRecordedLogPath = _recorder?.LogPath;
-        if (_config.ImportantDutyAlert && IsImportantDuty(_recorder?.CFCID ?? default))
+        if (IsRecording())
+            _auto.Suppress();
+        FinishRecording();
+    }
+
+    private void FinishRecording(bool notify = true)
+    {
+        if (_recorder is not { } recorder || _session is not { } session)
+            return;
+        _recorder = null;
+        _session = null;
+        _recordingManual = false;
+        var summary = session.Finish();
+        try
+        {
+            using (recorder)
+                recorder.WriteSummary(summary);
+            _archive.Enqueue(recorder.LogPath, summary, _config);
+        }
+        catch (Exception ex)
+        {
+            Service.Log($"Failed to finish recording: {ex}");
+            return;
+        }
+        if (notify && _config.ImportantDutyAlert && session.Duty.ForFate(summary.Fate).Missing && !summary.Mixed)
         {
             _uploadLinkPayload ??= Service.ChatGui.AddChatLinkHandler(1u, (id, str) =>
             {
                 if (id == 1u)
                 {
-                    Task.Run(() =>
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "https://forms.gle/azKuE9mfbz9qG8EBA",
-                            UseShellExecute = true
-                        });
-                    });
-                    Service.ChatGui.Print($"[BMR] The path to your replay is: {_lastRecordedLogPath}");
+                    MaterialUI.OpenSettings(nameof(ReplayManagementConfig));
                 }
             });
             var alertPayload =
@@ -404,12 +445,6 @@ public sealed class ReplayManagementWindow : UIWindow
             var seString = new SeStringBuilder().Add(alertPayload).Add(_uploadLinkPayload).Add(linkTextPayload).Add(RawPayload.LinkTerminator).Build();
             Service.ChatGui.Print(seString);
         }
-        _recordingManual = false;
-        _recordingDuty = false;
-        _recordingActiveModules = 0;
-        _recorder?.Dispose();
-        _recorder = null;
-        UpdateTitle();
     }
 
     public void UpdateLogDirectory()
@@ -457,6 +492,8 @@ public sealed class ReplayManagementWindow : UIWindow
         }
 
         var cf = FFXIVClientStructs.FFXIV.Client.Game.UI.ContentsFinder.Instance();
+        if (cf == null)
+            return prefix;
         if (cf->IsUnrestrictedParty)
         {
             prefix += "_U";
@@ -507,7 +544,7 @@ public sealed class ReplayManagementWindow : UIWindow
     {
         if (!dir.Exists)
         {
-            return $"Directory '{dir}' not found.";
+            return Loc.F("Directory '{0}' not found.", dir);
         }
 
         try
@@ -518,7 +555,7 @@ public sealed class ReplayManagementWindow : UIWindow
         catch (Exception e)
         {
             Service.Log($"Error opening directory {dir}: {e}");
-            return $"Failed to open folder '{dir}', open it manually.";
+            return Loc.F("Failed to open folder '{0}', open it manually.", dir);
         }
     }
 }

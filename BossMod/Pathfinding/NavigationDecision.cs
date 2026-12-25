@@ -1,6 +1,6 @@
 using System.Buffers;
-using System.Threading;
 using System.Diagnostics;
+using System.Threading;
 
 namespace BossMod.Pathfinding;
 
@@ -18,6 +18,10 @@ public struct NavigationDecision
     {
         public Map Map = new();
         public ThetaStar ThetaStar = new();
+        public uint LastProcessedVersion = uint.MaxValue;
+        public float LastCushion;
+
+        public void Invalidate() => LastProcessedVersion = uint.MaxValue;
     }
 
     public WPos? Destination;
@@ -34,32 +38,37 @@ public struct NavigationDecision
     {
         var startTime = Stopwatch.GetTimestamp();
 
-        hints.InitPathfindMap(ctx.Map);
         var pos = player.Position;
-        // make local copies of forbidden zones and goals to ensure no race conditions during async pathfinding
-        if (hints.TemporaryObstacles.Count != 0)
+        if (ctx.LastProcessedVersion != hints.Version || ctx.LastCushion != forbiddenZoneCushion)
         {
-            RasterizeVoidzones(ctx.Map, [.. hints.TemporaryObstacles]);
-        }
-        if (hints.ForbiddenZones.Count != 0)
-        {
-            RasterizeForbiddenZones(ctx.Map, [.. hints.ForbiddenZones], currentTime);
-        }
-        if (hints.GoalZonesEnabled && player.CastInfo == null) // don't rasterize goal zones if casting or if inside a very dangerous pixel
-        {
-            var gridPos = ctx.Map.WorldToGrid(pos);
-            var inBounds = ctx.Map.InBounds(gridPos.x, gridPos.y);
-            if (!inBounds || ctx.Map.PixelMaxG[ctx.Map.GridToIndex(gridPos)] >= 1f) // prioritize safety over uptime
+            hints.InitPathfindMap(ctx.Map);
+            // make local copies of forbidden zones and goals to ensure no race conditions during async pathfinding
+            if (hints.TemporaryObstacles.Count != 0)
             {
-                if (hints.GoalZones.Count != 0)
+                RasterizeVoidzones(ctx.Map, hints.TemporaryObstacles.ToArray());
+            }
+            if (hints.ForbiddenZones.Count != 0)
+            {
+                RasterizeForbiddenZones(ctx.Map, hints.ForbiddenZones.ToArray(), currentTime);
+            }
+            if (hints.GoalZonesEnabled && player.CastInfo == null) // don't rasterize goal zones if casting or if inside a very dangerous pixel
+            {
+                var gridPos = ctx.Map.WorldToGrid(pos);
+                var inBounds = ctx.Map.InBounds(gridPos.x, gridPos.y);
+                if (!inBounds || ctx.Map.PixelMaxG[ctx.Map.GridToIndex(gridPos)] >= 1f) // prioritize safety over uptime
                 {
-                    RasterizeGoalZones(ctx.Map, [.. hints.GoalZones]);
-                }
-                if (forbiddenZoneCushion > 0f)
-                {
-                    AvoidForbiddenZone(ctx.Map, forbiddenZoneCushion);
+                    if (hints.GoalZones.Count != 0)
+                    {
+                        RasterizeGoalZones(ctx.Map, hints.GoalZones.ToArray());
+                    }
+                    if (forbiddenZoneCushion > 0f)
+                    {
+                        AvoidForbiddenZone(ctx.Map, forbiddenZoneCushion);
+                    }
                 }
             }
+            ctx.LastProcessedVersion = hints.Version;
+            ctx.LastCushion = forbiddenZoneCushion;
         }
 
         if (hints.Teleporters.Count != 0)
@@ -68,6 +77,21 @@ public struct NavigationDecision
         }
 
         var rasterFinish = Stopwatch.GetTimestamp();
+
+        var startGrid = ctx.Map.WorldToGrid(pos);
+        if (ctx.Map.InBounds(startGrid.x, startGrid.y))
+        {
+            var startIdx = ctx.Map.GridToIndex(startGrid.x, startGrid.y);
+            if (ctx.Map.PixelMaxG[startIdx] == float.MaxValue && ctx.Map.PixelPriority[startIdx] == ctx.Map.MaxPriority)
+            {
+                ctx.ThetaStar.StartNodeIndex = startIdx;
+                return new NavigationDecision() { LeewaySeconds = float.MaxValue, TimeToGoal = 0f, PathfindTime = Stopwatch.GetTimestamp() - rasterFinish, RasterizeTime = rasterFinish - startTime };
+            }
+        }
+        else
+        {
+            ctx.Invalidate();
+        }
 
         // execute pathfinding
         ctx.ThetaStar.Start(ctx.Map, pos, 1f / playerSpeed);
@@ -80,96 +104,95 @@ public struct NavigationDecision
 
     private static void AvoidForbiddenZone(Map map, float forbiddenZoneCushion)
     {
-        var clamped = Math.Clamp(forbiddenZoneCushion, 0f, 3f);
-        var d = (int)(clamped / map.Resolution);
+        var d = (int)(Math.Clamp(forbiddenZoneCushion, 0f, 3f) / map.Resolution);
+        if (d <= 0)
+        {
+            return;
+        }
 
         var width = map.Width;
         var height = map.Height;
         var pixelMaxG = map.PixelMaxG;
         var pixelPriority = map.PixelPriority;
 
-        map.MaxPriority = -1f;
-
-        var partitions = Partitioner.Create(0, height);
-
-        var globalMax = float.NegativeInfinity;
-
-        Parallel.ForEach(partitions, static () => float.NegativeInfinity, (range, _, localMax) =>
+        var nearInRow = ArrayPool<byte>.Shared.Rent(width * height);
+        var nearInColumn = ArrayPool<int>.Shared.Rent(width);
+        try
+        {
+            for (var y = 0; y < height; ++y)
             {
-                var y1 = range.Item1;
-                var y2 = range.Item2;
-                for (var y = y1; y < y2; ++y)
+                var rowBase = y * width;
+                var last = -d - 1;
+                for (var x = 0; x < width; ++x)
                 {
-                    var rowBase = y * width;
-
-                    var topY = y - d;
-                    if (topY < 0)
+                    if (pixelMaxG[rowBase + x] != float.MaxValue)
                     {
-                        topY = 0;
+                        last = x;
                     }
-                    var botY = y + d;
-                    if (botY >= height)
+                    nearInRow[rowBase + x] = x - last <= d ? (byte)1 : (byte)0;
+                }
+                last = width + d;
+                for (var x = width - 1; x >= 0; --x)
+                {
+                    if (pixelMaxG[rowBase + x] != float.MaxValue)
                     {
-                        botY = height - 1;
+                        last = x;
                     }
-                    var topBase = topY * width;
-                    var curBase = rowBase;
-                    var botBase = botY * width;
+                    if (last - x <= d)
+                    {
+                        nearInRow[rowBase + x] = 1;
+                    }
+                }
+            }
 
+            Array.Clear(nearInColumn, 0, width);
+            for (var y = 0; y < Math.Min(d, height); ++y)
+            {
+                var rowBase = y * width;
+                for (var x = 0; x < width; ++x)
+                {
+                    nearInColumn[x] += nearInRow[rowBase + x];
+                }
+            }
+
+            var maxPriority = float.NegativeInfinity;
+            for (var y = 0; y < height; ++y)
+            {
+                if (y + d < height)
+                {
+                    var addBase = (y + d) * width;
                     for (var x = 0; x < width; ++x)
                     {
-                        var idx = rowBase + x;
-
-                        // only penalize safe cells near danger
-                        if (pixelMaxG[idx] == float.MaxValue)
-                        {
-                            var leftX = x - d;
-                            if (leftX < 0)
-                            {
-                                leftX = 0;
-                            }
-                            var rightX = x + d;
-                            if (rightX >= width)
-                            {
-                                rightX = width - 1;
-                            }
-
-                            // check the 8 clamped neighbors (Chebyshev ring at distance d)
-                            if (pixelMaxG[topBase + leftX] != float.MaxValue ||
-                                pixelMaxG[topBase + x] != float.MaxValue ||
-                                pixelMaxG[topBase + rightX] != float.MaxValue ||
-                                pixelMaxG[curBase + leftX] != float.MaxValue ||
-                                pixelMaxG[curBase + rightX] != float.MaxValue ||
-                                pixelMaxG[botBase + leftX] != float.MaxValue ||
-                                pixelMaxG[botBase + x] != float.MaxValue ||
-                                pixelMaxG[botBase + rightX] != float.MaxValue)
-                            {
-                                pixelPriority[idx] -= 0.125f;
-                            }
-                        }
-
-                        // track local maximum priority
-                        var p = pixelPriority[idx];
-                        if (p > localMax)
-                        {
-                            localMax = p;
-                        }
+                        nearInColumn[x] += nearInRow[addBase + x];
                     }
                 }
-                return localMax;
-            },
-            localMax =>
-            {
-                float init, newVal;
-                do
+                if (y - d > 0)
                 {
-                    init = globalMax;
-                    newVal = localMax > init ? localMax : init;
+                    var removeBase = (y - d - 1) * width;
+                    for (var x = 0; x < width; ++x)
+                    {
+                        nearInColumn[x] -= nearInRow[removeBase + x];
+                    }
                 }
-                while (init != Interlocked.CompareExchange(ref globalMax, newVal, init));
-            });
 
-        map.MaxPriority = globalMax;
+                var rowBase = y * width;
+                for (var x = 0; x < width; ++x)
+                {
+                    var idx = rowBase + x;
+                    if (nearInColumn[x] != 0 && pixelMaxG[idx] == float.MaxValue)
+                    {
+                        pixelPriority[idx] -= 0.125f;
+                    }
+                    maxPriority = Math.Max(maxPriority, pixelPriority[idx]);
+                }
+            }
+            map.MaxPriority = maxPriority;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(nearInRow);
+            ArrayPool<int>.Shared.Return(nearInColumn);
+        }
     }
 
     private static void RasterizeForbiddenZones(Map map, (ShapeDistance shapeDistance, DateTime activation, ulong source)[] zones, DateTime current)
@@ -178,13 +201,13 @@ public struct NavigationDecision
         var lenZones = zones.Length;
         var zonesFixed = new ShapeDistance[lenZones];
         var gFixed = new float[lenZones];
-        DateTime clusterEnd = default, globalStart = current, globalEnd = current.AddSeconds(120d);
+        DateTime clusterEnd = default, globalEnd = current.AddSeconds(120d);
         float clusterG = default;
 
         for (var i = 0; i < lenZones; ++i)
         {
             ref var zone = ref zones[i];
-            var activation = zone.activation.Clamp(globalStart, globalEnd);
+            var activation = zone.activation.Clamp(current, globalEnd);
             if (activation > clusterEnd)
             {
                 clusterG = ActivationToG(activation, current);
@@ -200,13 +223,10 @@ public struct NavigationDecision
         var height = map.Height;
         var lenPixelMaxG = width * height;
 
-        var resolution = map.Resolution;
-        var cushion = resolution * 0.5f;
+        var cushion = map.Resolution * 0.5f;
         map.MaxG = clusterG;
 
-        var dy = map.LocalZDivRes * resolution * resolution;
-        var dx = dy.OrthoL();
-        var topLeft = map.Center - (width >> 1) * dx - (height >> 1) * dy;
+        map.CellBasis(out var topLeft, out var dx, out var dy);
 
         // Partition rows so each worker computes its own local 'top-edge' scratch for rows [ys..ye]
         var rangePartitioner = Partitioner.Create(0, height);
@@ -260,23 +280,19 @@ public struct NavigationDecision
                         if (row >= height || curCount == 0)
                         {
                             // either out of bounds or no zones affect this row
-                            for (var x = 0; x < width; ++x)
-                            {
-                                localScratch[baseIndex + x] = float.MaxValue;
-                            }
+                            localScratch.AsSpan(baseIndex, width).Fill(float.MaxValue);
                         }
                         else
                         {
                             var slice = curIdx[..curCount];
-                            var rowStartPos = topLeft + row * dy;
-                            var leftPos = rowStartPos;
+                            var leftPos = topLeft + row * dy;
                             var leftG = CalculateMaxG(slice, zonesFixed, gFixed, leftPos);
                             var x = 0;
 
                             while (x < width)
                             {
                                 var idx = row * width + x;
-                                if (pixelMaxG[idx] < 0f)
+                                if (pixelMaxG[idx] < 0f && (r == 0 || pixelMaxG[idx - width] < 0f))
                                 {
                                     // blocked run
                                     do
@@ -289,12 +305,11 @@ public struct NavigationDecision
                                             break;
                                         }
                                         idx = row * width + x;
-                                    } while (pixelMaxG[idx] < 0f);
+                                    } while (pixelMaxG[idx] < 0f && (r == 0 || pixelMaxG[idx - width] < 0f));
 
                                     if (x < width)
                                     {
-                                        var rightG2 = CalculateMaxG(slice, zonesFixed, gFixed, leftPos);
-                                        leftG = rightG2; // advance boundary corner
+                                        leftG = CalculateMaxG(slice, zonesFixed, gFixed, leftPos); // advance boundary corner
                                     }
                                     continue;
                                 }
@@ -314,15 +329,18 @@ public struct NavigationDecision
                     if (r > 0)
                     {
                         var y = ys + r - 1;
-                        if (y < height)
+                        if (y < height && (prevCount != 0 || curCount != 0 || y + 1 >= height))
                         {
                             var rowBase = (r - 1) * width; // top edge for row y
                             var nextRowBase = r * width; // bottom edge for row y
                             var slicePrev = prevIdx[..prevCount];
+                            var minZoneG = prevCount > 0 ? gFixed[slicePrev[0]] : float.MaxValue;
+                            var centerPos = topLeft + (y + 0.5f) * dy + 0.5f * dx;
+                            var rowCellBase = y * width;
 
-                            for (var x = 0; x < width; ++x)
+                            for (var x = 0; x < width; ++x, centerPos += dx)
                             {
-                                var idx = y * width + x;
+                                var idx = rowCellBase + x;
                                 if (pixelMaxG[idx] < 0f)
                                 {
                                     continue;
@@ -337,18 +355,14 @@ public struct NavigationDecision
                                 }
                                 else
                                 {
-                                    // bottom-most real row: compute corner directly
                                     var cornerPos = topLeft + (y + 1) * dy + x * dx;
-                                    bottomG = CalculateMaxG(slicePrev, zonesFixed, gFixed, cornerPos);
+                                    bottomG = Math.Min(CalculateMaxG(slicePrev, zonesFixed, gFixed, cornerPos), CalculateMaxG(slicePrev, zonesFixed, gFixed, cornerPos + dx));
                                 }
 
                                 var cellEdgeG = Math.Min(Math.Min(topG, bottomG), pixelMaxG[idx]);
-
-                                // center check (needed for shapes like cones that might not intersect a corner
-                                var centerPos = topLeft + (y + 0.5f) * dy + (x + 0.5f) * dx;
-                                var centerG = CalculateMaxGCenter(slicePrev, zonesFixed, gFixed, centerPos, cushion);
-
-                                var finalG = Math.Min(cellEdgeG, centerG);
+                                var finalG = prevCount > 0 && cellEdgeG > minZoneG
+                                    ? Math.Min(cellEdgeG, CalculateMaxGCenter(slicePrev, zonesFixed, gFixed, centerPos, cushion, cellEdgeG))
+                                    : cellEdgeG;
 
                                 var oldVal = pixelMaxG[idx];
                                 if (finalG < oldVal)
@@ -399,17 +413,17 @@ public struct NavigationDecision
             }
         }
 
-        static float CalculateMaxGCenter(ReadOnlySpan<int> idx, ShapeDistance[] shapeDistance, float[] g, in WPos p, float cushion = default)
+        static float CalculateMaxGCenter(ReadOnlySpan<int> idx, ShapeDistance[] shapeDistance, float[] g, in WPos p, float cushion, float cutoff)
         {
-            // assumes signed distance: inside < 0; on boundary == 0; outside > 0.
-            // threshold > 0 inflates by that margin (used for center cushion).
-            // zones are already sorted by activation time in AIHints.Normalize(), so we can exit early on first match
             var count = idx.Length;
-            var threshold = cushion;
             for (var i = 0; i < count; ++i)
             {
                 var id = idx[i];
-                if (shapeDistance[id].Distance(p) <= threshold)
+                if (g[id] >= cutoff)
+                {
+                    break;
+                }
+                if (shapeDistance[id].WithinDistance(p, cushion))
                 {
                     return g[id];
                 }
@@ -436,13 +450,9 @@ public struct NavigationDecision
 
     public static void RasterizeGoalZones(Map map, Func<WPos, float>[] goals)
     {
-        var resolution = map.Resolution;
         var width = map.Width;
         var height = map.Height;
-        var dy = map.LocalZDivRes * resolution * resolution;
-        var dx = dy.OrthoL();
-        var topLeft = map.Center - (width >> 1) * dx - (height >> 1) * dy;
-        var len = goals.Length;
+        map.CellBasis(out var topLeft, out var dx, out var dy);
 
         var globalMaxPriority = float.MinValue;
         var rangePartitioner = Partitioner.Create(0, height);
@@ -466,29 +476,30 @@ public struct NavigationDecision
                     {
                         var row = ys + r;
                         var baseIdx = r * width;
+                        var hasAbove = r > 0;
+                        var hasBelow = row < ye;
+                        var aboveBase = (row - 1) * width;
+                        var belowBase = row * width;
 
-                        var rowCorner = topLeft + row * dy;
-                        var leftPos = rowCorner;
-
-                        // compute left corner sum
                         var leftP = 0f;
-                        for (var i = 0; i < len; ++i)
-                        {
-                            leftP += goals[i](leftPos);
-                        }
+                        var haveLeft = false;
+                        var leftPos = topLeft + row * dy;
 
-                        for (var x = 0; x < width; ++x)
+                        for (var x = 0; x < width; ++x, leftPos += dx)
                         {
-                            var rightPos = leftPos + dx;
-                            var rightP = 0f;
-                            for (var i = 0; i < len; ++i)
+                            var needed = hasAbove && pixelMaxG[aboveBase + x] == float.MaxValue || hasBelow && pixelMaxG[belowBase + x] == float.MaxValue;
+                            if (!needed)
                             {
-                                rightP += goals[i](rightPos);
+                                haveLeft = false;
+                                continue;
                             }
-
+                            if (!haveLeft)
+                            {
+                                leftP = TotalPriority(goals, leftPos);
+                                haveLeft = true;
+                            }
+                            var rightP = TotalPriority(goals, leftPos + dx);
                             localScratch[baseIdx + x] = Math.Min(leftP, rightP);
-
-                            leftPos = rightPos;
                             leftP = rightP;
                         }
                     }
@@ -536,6 +547,17 @@ public struct NavigationDecision
             });
 
         map.MaxPriority = globalMaxPriority;
+
+        static float TotalPriority(Func<WPos, float>[] goals, WPos pos)
+        {
+            var total = 0f;
+            var len = goals.Length;
+            for (var i = 0; i < len; ++i)
+            {
+                total += goals[i](pos);
+            }
+            return total;
+        }
     }
 
     public static void RasterizeVoidzones(Map map, ShapeDistance[] zones)
@@ -544,12 +566,9 @@ public struct NavigationDecision
         var width = map.Width;
         var height = map.Height;
 
-        var resolution = map.Resolution;
-        var cushion = resolution * 0.5f;
+        var cushion = map.Resolution * 0.5f;
 
-        var dy = map.LocalZDivRes * resolution * resolution;
-        var dx = dy.OrthoL();
-        var topLeft = map.Center - (width >> 1) * dx - (height >> 1) * dy;
+        map.CellBasis(out var topLeft, out var dx, out var dy);
         var halfdxdy = dx * 0.5f + dy * 0.5f;
 
         var partitioner = Partitioner.Create(0, height);
@@ -562,17 +581,13 @@ public struct NavigationDecision
             var ye = range.Item2;
 
             Span<int> activeIdx = stackalloc int[len];
-            var count = 0;
-            var slice = activeIdx;
-
             for (var y = ys; y < ye; ++y)
             {
                 var rowCenter = topLeft + (y + 0.5f) * dy;
-                count = 0;
+                var count = 0;
                 for (var i = 0; i < len; ++i)
                 {
-                    ref var z = ref zones[i];
-                    if (z.RowIntersectsShape(rowCenter, dx, width, cushion))
+                    if (zones[i].RowIntersectsShape(rowCenter, dx, width, cushion))
                     {
                         activeIdx[count++] = i;
                     }
@@ -582,7 +597,6 @@ public struct NavigationDecision
                 {
                     continue;
                 }
-                slice = activeIdx[..count];
                 var rowBaseIndex = y * width;
                 var rowTopLeft = topLeft + y * dy;
 
@@ -595,20 +609,18 @@ public struct NavigationDecision
                         continue; // arena bounds already blocked
                     }
 
-                    var cellTopLeft = rowTopLeft + x * dx;
-
-                    var tl = cellTopLeft;
-                    var tr = cellTopLeft + dx;
-                    var bl = cellTopLeft + dy;
-                    var br = cellTopLeft + dx + dy;
-                    var center = cellTopLeft + halfdxdy;
+                    var tl = rowTopLeft + x * dx;
+                    var tr = tl + dx;
+                    var bl = tl + dy;
+                    var br = tr + dy;
+                    var center = tl + halfdxdy;
 
                     for (var j = 0; j < count; ++j)
                     {
-                        ref var shape = ref zones[slice[j]];
+                        ref var shape = ref zones[activeIdx[j]];
 
                         // center with cushion, corners without
-                        if (shape.Distance(center) <= cushion || shape.Contains(tl) || shape.Contains(br) || shape.Contains(tr) || shape.Contains(bl))
+                        if (shape.WithinDistance(center, cushion) || shape.Contains(tl) || shape.Contains(br) || shape.Contains(tr) || shape.Contains(bl))
                         {
                             pixelMaxG[idx] = -1f;
                             pixelPriority[idx] = float.MinValue;
@@ -624,7 +636,7 @@ public struct NavigationDecision
     {
         ref var startingNode = ref pf.NodeByIndex(cell);
 
-        if (startingNode.GScore == 0f && startingNode.PathMinG == float.MaxValue)
+        if (cell == pf.StartNodeIndex && startingNode.PathMinG == float.MaxValue)
         {
             return default; // we're already in safe zone
         }
@@ -635,12 +647,19 @@ public struct NavigationDecision
         do
         {
             ref var node = ref pf.NodeByIndex(cell);
-            if (pf.NodeByIndex(node.ParentIndex).GScore == 0f || ++iterations == maxIterations)
+            if (node.ParentIndex == pf.StartNodeIndex || ++iterations == maxIterations)
             {
-                var destCoord = map.IndexToGrid(cell);
-                var playerCoordFrac = map.WorldToGridFrac(startingPos);
-                var playerCoord = Map.FracToGrid(playerCoordFrac);
-                if (destCoord == playerCoord)
+                if (cell != pf.StartNodeIndex && map.HasTeleporters)
+                {
+                    foreach (ref readonly var edge in map.TeleEdgesForIndex(pf.StartNodeIndex))
+                    {
+                        if (edge.DestIndex == cell)
+                        {
+                            return default;
+                        }
+                    }
+                }
+                if (map.IndexToGrid(cell) == map.WorldToGrid(startingPos))
                 {
                     return default;
                 }

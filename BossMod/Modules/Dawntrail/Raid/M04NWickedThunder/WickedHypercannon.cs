@@ -32,6 +32,10 @@ sealed class WickedHypercannon(BossModule module) : Components.GenericAOEs(modul
                 _aoe = [];
                 NumCasts = 0;
             }
+            else if (_aoe.Length != 0)
+            {
+                _aoe[0].Activation = WorldState.FutureTime(1.1d);
+            }
         }
     }
 
@@ -43,7 +47,10 @@ sealed class WickedHypercannon(BossModule module) : Components.GenericAOEs(modul
             BitMask mask = default;
             var party = Raid.WithSlot(false, true, true);
             for (var i = 0; i < party.Length; ++i)
+            {
                 mask.Set(party[i].Item1);
+            }
+
             hints.AddPredictedDamage(mask, aoe.Activation);
         }
     }

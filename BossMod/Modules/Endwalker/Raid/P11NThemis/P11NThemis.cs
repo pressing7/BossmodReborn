@@ -91,7 +91,7 @@ class DismissalRuling(BossModule module, uint aid) : Components.SimpleKnockbacks
 {
     private const float MaxLanding = 18.5f;
 
-    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
+    private bool LandingFatalOrOutOfSigil(int slot, WPos pos)
     {
         if ((pos - Arena.Center).Length() > MaxLanding)
         {
@@ -101,32 +101,70 @@ class DismissalRuling(BossModule module, uint aid) : Components.SimpleKnockbacks
         return Module.FindComponent<DarkAndLight>()?.Sigil(slot) is var (c, r) && (pos - c).Length() > r - 0.5f;
     }
 
+    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos) => LandingFatalOrOutOfSigil(slot, pos) || (pos - Arena.Center).Length() < MinLanding;
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        base.AddAIHints(slot, actor, assignment, hints);
         if (Casters.Count == 0)
-            return;
-        if (Module.FindComponent<DarkAndLight>()?.Sigil(slot) is var (c, _))
         {
-            var spot = c + 5 * (Module.Center - c).Normalized();
+            return;
+        }
+
+        ref readonly var kb = ref CollectionsMarshal.AsSpan(Casters)[0];
+        if (IsImmune(slot, kb.Activation))
+        {
+            return;
+        }
+
+        var origin = kb.Origin;
+        var maxStart = MaxLanding - Distance;
+        if (Module.FindComponent<DarkAndLight>()?.Sigil(slot) is var (c, r))
+        {
+            hints.AddForbiddenZone(new SDKnockbackInCircleAwayFromOriginIntoCircle(Arena.Center, origin, Distance, MaxLanding, c, r - 0.5f), kb.Activation);
+            if (MinStart > 0f)
+            {
+                hints.AddForbiddenZone(new SDCircle(origin, MinStart), kb.Activation);
+            }
+
+            var spot = c + 5.5f * (Arena.Center - c).Normalized();
             hints.GoalZones.Add(p => Math.Max(0f, 1f - (p - spot).Length() / 4f) * 5f);
         }
-        else if (PullToCenter)
+        else if (MinStart > 0f)
         {
-            var center = Module.Center;
+            hints.AddForbiddenZone(new SDInvertedDonut(origin, MinStart, maxStart), kb.Activation);
+        }
+        else
+        {
+            hints.AddForbiddenZone(new SDInvertedCircle(origin, maxStart), kb.Activation);
+            var center = Arena.Center;
             hints.GoalZones.Add(p => Math.Max(0f, 1f - (p - center).Length() / 8f) * 5f);
+        }
+        if ((kb.Activation - WorldState.CurrentTime).TotalSeconds < 1.5d && LandingFatalOrOutOfSigil(slot, AwayFromSource(actor.Position, origin, Distance)))
+        {
+            hints.ActionsToExecute.Push(ActionDefinitions.Armslength, actor, ActionQueue.Priority.High);
+            hints.ActionsToExecute.Push(ActionDefinitions.Surecast, actor, ActionQueue.Priority.High);
         }
     }
 
-    protected virtual bool PullToCenter => false;
+    protected virtual float MinLanding => 0f;
+    protected virtual float MinStart => 0f;
 }
-sealed class DismissalRulingLight(BossModule module) : DismissalRuling(module, (uint)AID.DismissalRulingLightAOE);
-
-sealed class DismissalRulingDark(BossModule module) : DismissalRuling(module, (uint)AID.DismissalRulingDarkAOE)
+sealed class DismissalRulingLight(BossModule module) : DismissalRuling(module, (uint)AID.DismissalRulingLightAOE)
 {
-    protected override bool PullToCenter => true;
+    protected override float MinLanding => 13f;
+    protected override float MinStart => 2.5f;
 }
-sealed class InnerLight(BossModule module) : Components.SimpleAOEs(module, (uint)AID.InnerLight, 13);
+
+sealed class DismissalRulingDark(BossModule module) : DismissalRuling(module, (uint)AID.DismissalRulingDarkAOE);
+sealed class InnerLight(BossModule module) : Components.SimpleAOEs(module, (uint)AID.InnerLight, 13)
+{
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+    {
+        var kb = Module.FindComponent<DismissalRulingLight>();
+        Risky = kb == null || kb.Casters.Count == 0 || kb.IsImmune(slot, kb.Casters[0].Activation);
+        return base.ActiveAOEs(slot, actor);
+    }
+}
 sealed class OuterDark(BossModule module) : Components.SimpleAOEs(module, (uint)AID.OuterDark, new AOEShapeDonut(8, 50));
 sealed class Lightburst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.LightburstAOE, 13);
 sealed class DarkPerimeter(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DarkPerimeterAOE, new AOEShapeDonut(8, 50));
@@ -145,13 +183,18 @@ sealed class DivisiveRuling(BossModule module) : Components.GenericAOEs(module)
         _aoesBuffer.Clear();
         var count = _aoes.Count;
         if (count == 0)
+        {
             return [];
+        }
+
         var deadline = _aoes[0].Activation.AddSeconds(1d);
         for (var i = 0; i < count; ++i)
         {
             var a = _aoes[i];
             if (a.Activation < deadline || a.Shape == _wide)
+            {
                 _aoesBuffer.Add(a);
+            }
         }
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
@@ -188,14 +231,18 @@ sealed class UpheldRulingDark(BossModule module) : Components.GenericBaitAway(mo
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.UpheldRulingDark && WorldState.Actors.Find(caster.Tether.Target) is var target && target != null)
+        {
             CurrentBaits.Add(new(caster, target, _shape, Module.CastFinishAt(spell, 0.7f)));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         base.OnEventCast(caster, spell);
         if (spell.Action.ID == (uint)AID.UpheldRulingDarkAOE)
+        {
             CurrentBaits.Clear();
+        }
     }
 }
 
@@ -204,13 +251,17 @@ sealed class UpheldRulingLight(BossModule module) : Components.UniformStackSprea
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.UpheldRulingLight && WorldState.Actors.Find(caster.Tether.Target) is var target && target != null)
+        {
             AddStack(target, Module.CastFinishAt(spell, 0.7f));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.UpheldRulingLightAOE)
+        {
             Stacks.Clear();
+        }
     }
 }
 
@@ -230,7 +281,9 @@ sealed class Styx(BossModule module) : Components.UniformStackSpread(module, 6, 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.Styx or (uint)AID.StyxRepeat && ++_hits >= 5)
+        {
             Stacks.Clear();
+        }
     }
 }
 
@@ -248,7 +301,10 @@ sealed class DarkAndLight(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (!_active || _side[slot] == 0)
+        {
             return;
+        }
+
         var (center, radius) = SigilAt(_side[slot]);
         var inside = actor.Position.InCircle(center, radius - SafeMargin);
         hints.Add(_side[slot] < 0 ? "Stand in the west (light) circle!" : "Stand in the east (dark) circle!", !inside);
@@ -266,7 +322,10 @@ sealed class DarkAndLight(BossModule module) : BossComponent(module)
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (!_active)
+        {
             return;
+        }
+
         if (_side[pcSlot] != 0)
         {
             var (center, radius) = SigilAt(_side[pcSlot]);
@@ -288,7 +347,9 @@ sealed class DarkAndLight(BossModule module) : BossComponent(module)
             _ => 0
         };
         if (side != 0 && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0)
+        {
             _side[slot] = side;
+        }
     }
 
     public override void OnMapEffect(byte index, uint state)
@@ -297,7 +358,9 @@ sealed class DarkAndLight(BossModule module) : BossComponent(module)
         {
             _active = state == 0x00020001;
             if (!_active)
+            {
                 Array.Fill(_side, 0);
+            }
         }
     }
 }
@@ -327,5 +390,5 @@ sealed class P11NThemisStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Nonu (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 940, NameID = 12388)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "Nonu (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 940, NameID = 12388)]
 public sealed class P11NThemis(WorldState ws, Actor primary) : BossModule(ws, primary, new(100, 100), new ArenaBoundsCircle(20));

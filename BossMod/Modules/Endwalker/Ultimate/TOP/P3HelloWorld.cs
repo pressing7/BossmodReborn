@@ -17,7 +17,9 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_initialRoles[slot] != PlayerRole.None && NumCasts < 16)
+        {
             hints.Add($"Next role: {RoleForNextTowers(slot)}", false);
+        }
 
         if (Towers.Count == 4)
         {
@@ -25,31 +27,50 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
             switch (RoleForNextTowers(slot))
             {
                 case PlayerRole.Defamation:
-                    if (party.InRadiusExcluding(actor, 20f).WhereSlot(s => RoleForNextTowers(s) != PlayerRole.LocalTether).Any())
+                    if (CountNearby(party, actor, 20f, PlayerRole.LocalTether, true) > 0)
+                    {
                         hints.Add("GTFO from others!");
+                    }
+
                     break;
                 case PlayerRole.RemoteTether:
-                    if (party.InRadiusExcluding(actor, 20f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.Defamation).Any())
+                    if (CountNearby(party, actor, 20f, PlayerRole.Defamation) > 0)
+                    {
                         hints.Add("GTFO from defamation!");
-                    if (party.InRadiusExcluding(actor, 5f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.Stack).Count() != 1)
+                    }
+
+                    if (CountNearby(party, actor, 5f, PlayerRole.Stack) != 1)
+                    {
                         hints.Add("Stay near one stack!");
+                    }
+
                     break;
                 case PlayerRole.Stack:
-                    if (party.InRadiusExcluding(actor, 20f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.Defamation).Any())
+                    if (CountNearby(party, actor, 20f, PlayerRole.Defamation) > 0)
+                    {
                         hints.Add("GTFO from defamation!");
-                    if (party.InRadiusExcluding(actor, 5f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.RemoteTether).Count() != 1)
+                    }
+
+                    if (CountNearby(party, actor, 5f, PlayerRole.RemoteTether) != 1)
+                    {
                         hints.Add("Stay near one tether!");
+                    }
+
                     break;
                 case PlayerRole.LocalTether:
                     if (NumCasts < 12)
                     {
-                        if (party.InRadiusExcluding(actor, 20f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.Defamation).Count() != 1)
+                        if (CountNearby(party, actor, 20f, PlayerRole.Defamation) != 1)
+                        {
                             hints.Add("Stay inside one defamation!");
+                        }
                     }
                     else
                     {
-                        if (party.InRadiusExcluding(actor, 20f).WhereSlot(s => RoleForNextTowers(s) == PlayerRole.Defamation).Any())
+                        if (CountNearby(party, actor, 20f, PlayerRole.Defamation) > 0)
+                        {
                             hints.Add("GTFO from defamation!");
+                        }
                         // TODO: they don't have to share the stack, right?
                     }
                     break;
@@ -60,23 +81,42 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
             if (PendingRot(slot))
             {
                 if (Raid.WithoutSlot(false, true, true).AnyInRadiusExcluding(actor, 5))
+                {
                     hints.Add("GTFO from raid!");
+                }
             }
             else
             {
                 // TODO: hint to grab rot?..
-                if (Raid.WithSlot(true, true, true).WhereSlot(PendingRot).InRadius(actor.Position, 5).Any())
-                    hints.Add("GTFO from rots!");
+                foreach (var (s, p) in Raid.WithSlot(true, true, true))
+                {
+                    if (PendingRot(s) && p.Position.InCircle(actor.Position, 5f))
+                    {
+                        hints.Add("GTFO from rots!");
+                        break;
+                    }
+                }
             }
         }
 
         base.AddHints(slot, actor, hints);
     }
 
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+        if (Towers.Count == 4)
+        {
+            hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), Towers.Ref(0).Activation);
+        }
+    }
+
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_defamationTowerColor != TowerColor.None && NumCasts < 16)
+        {
             hints.Add($"Defamation color: {_defamationTowerColor}");
+        }
     }
 
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor)
@@ -84,7 +124,10 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
         var initialPCRole = _initialRoles[pcSlot];
         var initialPlayerRole = _initialRoles[playerSlot];
         if (initialPCRole == PlayerRole.None)
+        {
             return PlayerPriority.Irrelevant; // mechanic not started yet
+        }
+
         if (initialPCRole == initialPlayerRole)
         {
             customColor = Colors.Vulnerable;
@@ -118,19 +161,27 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
                     _ => (0, PlayerRole.None)
                 };
                 if (radius != 0)
+                {
                     Arena.ZoneCircleOutline(p.Position, radius, pcRole == share ? Colors.Safe : Colors.Danger);
+                }
             }
 
             // draw safespots for next towers
             foreach (var p in PositionsForTowers(pcSlot))
+            {
                 Arena.ZoneCircleOutline(p, 1, Colors.Safe);
+            }
         }
         else if (NumRotExplodes < NumCasts)
         {
             // draw rot 'spreads' (rots will explode on players who used to have defamation/stack role and thus now have one of the tether roles)
             foreach (var (i, p) in Raid.WithSlot(true, true, true))
+            {
                 if (PendingRot(i))
+                {
                     Arena.ZoneCircleOutline(p.Position, 5, Colors.Danger);
+                }
+            }
         }
 
         if (NumTetherBreaks < 16)
@@ -142,7 +193,9 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
             //    Arena.AddLine(pc.Position, partner.Position, Colors.Danger);
             var partner = Raid[PartnerSlot(pcSlot)];
             if (partner != null && (pc.Tether.Target == partner.InstanceID || partner.Tether.Target == pc.InstanceID))
+            {
                 Arena.AddLine(pc.Position, partner.Position, Colors.Danger);
+            }
         }
     }
 
@@ -164,11 +217,17 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
                 break;
             case (uint)SID.HWPrepLocalTether:
                 if ((status.ExpireAt - WorldState.CurrentTime).TotalSeconds < 30d)
+                {
                     AssignRole(actor, PlayerRole.LocalTether);
+                }
+
                 break;
             case (uint)SID.HWPrepRemoteTether:
                 if ((status.ExpireAt - WorldState.CurrentTime).TotalSeconds < 30d)
+                {
                     AssignRole(actor, PlayerRole.RemoteTether);
+                }
+
                 break;
         }
     }
@@ -186,7 +245,7 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
             var isDefamationTower = color == _defamationTowerColor;
             var soakerRole = isDefamationTower ? PlayerRole.Defamation : PlayerRole.Stack;
             _defamationTowers[Towers.Count] = isDefamationTower; // note: this works, because tower casts never overlap
-            Towers.Add(new(spell.LocXZ, 6f, forbiddenSoakers: Raid.WithSlot(true, true, true).WhereSlot(s => RoleForNextTowers(s) != soakerRole).Mask()));
+            Towers.Add(new(spell.LocXZ, 6f, forbiddenSoakers: Raid.WithSlot(true, true, true).WhereSlot(s => RoleForNextTowers(s) != soakerRole).Mask(), activation: Module.CastFinishAt(spell)));
         }
     }
 
@@ -205,16 +264,26 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
         {
             case (uint)AID.HWRedRot:
                 if (_defamationTowerColor == TowerColor.Red)
+                {
                     _defamationRotDone[Raid.FindSlot(spell.MainTargetID)] = true;
+                }
                 else
+                {
                     _stackRotDone[Raid.FindSlot(spell.MainTargetID)] = true;
+                }
+
                 ++NumRotExplodes;
                 break;
             case (uint)AID.HWBlueRot:
                 if (_defamationTowerColor == TowerColor.Blue)
+                {
                     _defamationRotDone[Raid.FindSlot(spell.MainTargetID)] = true;
+                }
                 else
+                {
                     _stackRotDone[Raid.FindSlot(spell.MainTargetID)] = true;
+                }
+
                 ++NumRotExplodes;
                 break;
             case (uint)AID.HWTetherBreak:
@@ -269,7 +338,9 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
         var role = _initialRoles[slot];
         var color = _initialRots[slot];
         if (role == PlayerRole.None || color == TowerColor.None)
+        {
             return; // not interesting (yet?)
+        }
 
         if (role is PlayerRole.LocalTether or PlayerRole.RemoteTether)
         {
@@ -279,17 +350,37 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
 
         // calculate defamation color
         if (role == PlayerRole.Stack)
+        {
             color = color == TowerColor.Red ? TowerColor.Blue : TowerColor.Red;
+        }
 
         if (_defamationTowerColor == TowerColor.None)
+        {
             _defamationTowerColor = color;
+        }
         else if (_defamationTowerColor != color)
+        {
             ReportError($"Unexpected defamation color change: {_defamationTowerColor} -> {color}");
+        }
     }
 
     private int NextTowerOrder => NumCasts >> 2;
     private PlayerRole RoleForNextTowers(PlayerRole r, int offset = 0) => (PlayerRole)(((int)r + NextTowerOrder + offset) & 3);
     private PlayerRole RoleForNextTowers(int slot, int offset = 0) => RoleForNextTowers(_initialRoles[slot], offset);
+
+    private int CountNearby((int, Actor)[] party, Actor actor, float radius, PlayerRole role, bool invert = false)
+    {
+        var n = 0;
+        for (var i = 0; i < party.Length; ++i)
+        {
+            var (s, p) = party[i];
+            if (p != actor && p.Position.InCircle(actor.Position, radius) && RoleForNextTowers(s) == role != invert)
+            {
+                ++n;
+            }
+        }
+        return n;
+    }
 
     private bool PendingRot(int slot) => RoleForNextTowers(slot) switch
     {
@@ -302,10 +393,18 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
     {
         var role = _initialRoles[slot];
         if (role == PlayerRole.None)
+        {
             return -1;
+        }
+
         for (var i = 0; i < _initialRoles.Length; ++i)
+        {
             if (i != slot && _initialRoles[i] == role)
+            {
                 return i;
+            }
+        }
+
         return -1;
     }
 
@@ -314,7 +413,10 @@ sealed class P3HelloWorld(BossModule module) : Components.GenericTowers(module)
         // find midpoint for defamation towers
         WDir defamationMid = default;
         foreach (var i in _defamationTowers.SetBits())
+        {
             defamationMid += Towers[i].Position - Arena.Center;
+        }
+
         var defamationMidDir = Angle.FromDirection(defamationMid);
         var center = Arena.Center;
         switch (RoleForNextTowers(slot))

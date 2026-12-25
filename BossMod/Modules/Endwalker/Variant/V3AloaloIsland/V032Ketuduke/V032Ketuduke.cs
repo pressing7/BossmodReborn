@@ -79,6 +79,7 @@ public enum AID : uint
     BubbleFetters = 35459, // WavefoamBubble->player, no cast, single-target, bind in bubble
     UpdraftStone = 35477, // Boss->self, 6.0s cast, single-target, elevate bubble
     UpdraftStoneAOE = 35478, // Helper->self, 8.0s cast, range 35 circle, visual
+    Shock = 35482, // AloaloOgrebon->self, 9.7s cast, range 35 circle, raidwide
     AerialShock = 35483, // AloaloOgrebon->self, 8.6+1.1s cast, single-target, visual
     AerialShockAOE = 35484, // Helper->self, 9.7s cast, range 35 circle
 
@@ -103,6 +104,7 @@ sealed class BubbleNet(BossModule module) : Components.RaidwideCast(module, (uin
 sealed class BubbleNetSand(BossModule module) : Components.RaidwideCast(module, (uint)AID.BubbleNetSandAOE);
 sealed class Hydrobomb(BossModule module) : Components.SimpleAOEs(module, (uint)AID.HydrobombAOE, 5);
 sealed class Hydroblast(BossModule module) : Components.SingleTargetCast(module, (uint)AID.Hydroblast);
+sealed class Shock(BossModule module) : Components.RaidwideCast(module, (uint)AID.Shock);
 sealed class Roar(BossModule module) : Components.CastHint(module, (uint)AID.Roar, "Zaratan adds spawning");
 
 sealed class WaterIII(BossModule module) : Components.GenericAOEs(module, (uint)AID.WaterIII)
@@ -118,28 +120,40 @@ sealed class WaterIII(BossModule module) : Components.GenericAOEs(module, (uint)
     {
         _aoesBuffer.Clear();
         foreach (var c in _casters)
+        {
             _aoesBuffer.Add(new(_tooClose, c.Position, default, Module.CastFinishAt(c.CastInfo)));
+        }
+
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             _casters.Add(caster);
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             _casters.RemoveAll(c => c == caster);
+        }
     }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID is not ((uint)TetherID.WaterIIIGood or (uint)TetherID.WaterIIIStretch))
+        {
             return;
+        }
+
         if (source.OID != (uint)OID.SummonedApa || WorldState.Actors.Find(tether.Target) is not { } target)
+        {
             return;
+        }
 
         _tethers.RemoveAll(t => t.Apa == source || t.Target == target);
         _tethers.Add((source, target, tether.ID == (uint)TetherID.WaterIIIGood));
@@ -148,7 +162,9 @@ sealed class WaterIII(BossModule module) : Components.GenericAOEs(module, (uint)
     public override void OnUntethered(Actor source, in ActorTetherInfo tether)
     {
         if (source.OID == (uint)OID.SummonedApa)
+        {
             _tethers.RemoveAll(t => t.Apa == source);
+        }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -156,11 +172,18 @@ sealed class WaterIII(BossModule module) : Components.GenericAOEs(module, (uint)
         foreach (var t in _tethers)
         {
             if (!(t.Target == actor))
+            {
                 continue;
+            }
+
             if (!t.Stretched)
+            {
                 hints.Add("Stretch tether!");
+            }
             else
+            {
                 hints.Add("Tether is stretched!", false);
+            }
         }
     }
 
@@ -170,7 +193,10 @@ sealed class WaterIII(BossModule module) : Components.GenericAOEs(module, (uint)
         foreach (var t in _tethers)
         {
             if (!(t.Target == actor && !t.Stretched))
+            {
                 continue;
+            }
+
             var activation = t.Apa.CastInfo != null ? Module.CastFinishAt(t.Apa.CastInfo) : default;
             hints.AddForbiddenZone(_tooClose.Distance(t.Apa.Position, default), activation);
         }
@@ -200,7 +226,10 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
         // make not risky for hints if Hydrosurge is active so AI doesn't try to cross the midline
         var soften = Module.FindComponent<Hydrosurge>()?.Active == true;
         foreach (var a in _aoes)
+        {
             _aoesBuffer.Add(soften ? a.AOE with { Color = Colors.AOE, Risky = false } : a.AOE);
+        }
+
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
 
@@ -213,7 +242,9 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
             _ => null
         };
         if (shape == null)
+        {
             return;
+        }
 
         _aoes.Add((actor.InstanceID, new(shape, actor.Position, actor.Rotation, WorldState.FutureTime(15))));
     }
@@ -221,9 +252,14 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         if (status.ID != (uint)SID.Bubble)
+        {
             return;
+        }
+
         if (actor.OID is not ((uint)OID.SpringCrystalSphere or (uint)OID.SpringCrystalRect))
+        {
             return;
+        }
 
         var index = _aoes.FindIndex(a => a.InstanceID == actor.InstanceID);
         if (index < 0)
@@ -241,11 +277,15 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is not ((uint)AID.SaturateSphere or (uint)AID.SaturateSphereFast or (uint)AID.SaturateRect or (uint)AID.SaturateRectFast))
+        {
             return;
+        }
 
         var index = _aoes.FindIndex(a => a.InstanceID == caster.InstanceID);
         if (index < 0)
+        {
             return;
+        }
 
         ref var entry = ref _aoes.Ref(index);
         // update from actor position
@@ -255,7 +295,9 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is not ((uint)AID.SaturateSphere or (uint)AID.SaturateSphereFast or (uint)AID.SaturateRect or (uint)AID.SaturateRectFast))
+        {
             return;
+        }
 
         _aoes.RemoveAll(a => a.InstanceID == caster.InstanceID);
         ++NumCasts;
@@ -264,7 +306,9 @@ sealed class SpringCrystals(BossModule module) : Components.GenericAOEs(module)
     public override void OnActorDestroyed(Actor actor)
     {
         if (actor.OID is (uint)OID.SpringCrystalSphere or (uint)OID.SpringCrystalRect)
+        {
             _aoes.RemoveAll(a => a.InstanceID == actor.InstanceID);
+        }
     }
 }
 
@@ -279,17 +323,24 @@ sealed class StrewnBubbles(BossModule module) : Components.GenericAOEs(module)
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == (uint)OID.BubbleStrewer)
+        {
             _aoes.Add(new(_shape, actor.Position, actor.Rotation, WorldState.FutureTime(5.8f)));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID != (uint)AID.SphereShatter)
+        {
             return;
+        }
 
         var count = _aoes.RemoveAll(aoe => aoe.Origin.AlmostEqual(caster.Position, 1));
         if (count != 1)
+        {
             ReportError($"{spell.Action} removed {count} aoes at {caster.Position}");
+        }
+
         ++NumCasts;
     }
 }
@@ -324,7 +375,9 @@ sealed class Twintides(BossModule module) : Components.GenericAOEs(module)
         {
             ++NumCasts;
             if (_aoes.Count > 0)
+            {
                 _aoes.RemoveAt(0);
+            }
         }
     }
 }
@@ -338,25 +391,33 @@ sealed class BlowingBubbles(BossModule module) : BossComponent(module)
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == (uint)OID.AiryBubble)
+        {
             _bubbles.Add(actor);
+        }
     }
 
     public override void OnActorDestroyed(Actor actor)
     {
         if (actor.OID == (uint)OID.AiryBubble)
+        {
             _bubbles.Remove(actor);
+        }
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         foreach (var a in _bubbles)
+        {
             _shape.Draw(Arena, a);
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         foreach (var a in _bubbles)
+        {
             hints.AddForbiddenZone(_shape.Distance(a.Position, a.Rotation));
+        }
     }
 }
 
@@ -367,7 +428,9 @@ sealed class TidalWave(BossModule module) : Components.SimpleKnockbacks(module, 
         foreach (var c in Casters)
         {
             if (IsImmune(slot, c.Activation))
+            {
                 continue;
+            }
             // stay near wave origin
             var origin = c.Origin;
             var activation = c.Activation;
@@ -389,20 +452,27 @@ sealed class Hydrosurge(BossModule module) : Components.GenericAOEs(module)
     {
         _aoesBuffer.Clear();
         if (_aoe is { } aoe)
+        {
             _aoesBuffer.Add(aoe);
+        }
+
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.HydrosurgeAOE)
+        {
             _aoe = new(_shape, caster.Position, spell.Rotation, WorldState.CurrentTime);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.FlukeTyphoonAnila)
+        {
             _aoe = null;
+        }
     }
 }
 
@@ -429,7 +499,9 @@ sealed class WavefoamBubbles(BossModule module) : Components.GenericTowers(modul
 
         _ogrebonBubbled = ogrebon.FindStatus((uint)SID.Bubble) != null;
         if (_ogrebonBubbled)
+        {
             Towers.Clear();
+        }
         else
         {
             foreach (var b in Module.Enemies((uint)OID.WavefoamBubble))
@@ -444,7 +516,9 @@ sealed class WavefoamBubbles(BossModule module) : Components.GenericTowers(modul
                     }
                 }
                 if (!known)
+                {
                     Towers.Add(new(b.Position, 2, activation: WorldState.FutureTime(8)));
+                }
             }
         }
     }
@@ -452,23 +526,32 @@ sealed class WavefoamBubbles(BossModule module) : Components.GenericTowers(modul
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID != (uint)OID.WavefoamBubble)
+        {
             return;
+        }
         // if fish is bubbled, don't soak towers
-        if (Module.Enemies((uint)OID.AloaloOgrebon).Any(o => !o.IsDeadOrDestroyed && o.FindStatus((uint)SID.Bubble) != null))
+        if (Module.Enemies((uint)OID.AloaloOgrebon).Exists(o => !o.IsDeadOrDestroyed && o.FindStatus((uint)SID.Bubble) != null))
+        {
             return;
+        }
+
         Towers.Add(new(actor.Position, 2, activation: WorldState.FutureTime(12)));
     }
 
     public override void OnActorDestroyed(Actor actor)
     {
         if (actor.OID == (uint)OID.WavefoamBubble)
+        {
             Towers.RemoveAll(t => t.Position.AlmostEqual(actor.Position, 1));
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.FlukeTyphoonAnila or (uint)AID.AerialShockAOE or (uint)AID.UpdraftStoneAOE)
+        {
             Towers.Clear();
+        }
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
@@ -476,7 +559,10 @@ sealed class WavefoamBubbles(BossModule module) : Components.GenericTowers(modul
         if (_ogrebonBubbled)
         {
             foreach (var b in Module.Enemies((uint)OID.WavefoamBubble))
+            {
                 hints.AddForbiddenZone(new SDCircle(b.Position, 2));
+            }
+
             return;
         }
         base.AddAIHints(slot, actor, assignment, hints);
@@ -495,10 +581,16 @@ sealed class AerialShock(BossModule module) : Components.GenericAOEs(module, (ui
     {
         _aoesBuffer.Clear();
         if (_aoe is not { } aoe)
+        {
             return CollectionsMarshal.AsSpan(_aoesBuffer);
+        }
+
         var ogrebonBubbled = false;
         foreach (var o in Module.Enemies((uint)OID.AloaloOgrebon))
+        {
             ogrebonBubbled |= o.FindStatus((uint)SID.Bubble) != null;
+        }
+
         _aoesBuffer.Add(ogrebonBubbled ? aoe with { Color = Colors.SafeFromAOE, Risky = false } : aoe);
         return CollectionsMarshal.AsSpan(_aoesBuffer);
     }
@@ -506,13 +598,17 @@ sealed class AerialShock(BossModule module) : Components.GenericAOEs(module, (ui
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             _aoe = new(_shape, caster.Position, default, Module.CastFinishAt(spell));
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == WatchedAction)
+        {
             _aoe = null;
+        }
     }
 }
 
@@ -536,7 +632,10 @@ sealed class HundredLashings(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID != (uint)AID.HundredLashings)
+        {
             return;
+        }
+
         var bubbled = caster.FindStatus((uint)SID.Bubble) != null;
         _aoes.Add((caster, new(_shape, caster.Position, spell.Rotation, Module.CastFinishAt(spell)), bubbled));
     }
@@ -544,7 +643,10 @@ sealed class HundredLashings(BossModule module) : Components.GenericAOEs(module)
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         if (status.ID != (uint)SID.Bubble || actor.OID != (uint)OID.AloaloZaratan)
+        {
             return;
+        }
+
         var i = _aoes.FindIndex(a => a.Caster == actor);
         if (i >= 0)
         {
@@ -556,7 +658,9 @@ sealed class HundredLashings(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID is (uint)AID.HundredLashings or (uint)AID.HundredLashingsVisual or (uint)AID.HundredLashingsElevated)
+        {
             _aoes.RemoveAll(a => a.Caster == caster || a.Caster.InstanceID == caster.InstanceID);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -590,9 +694,10 @@ sealed class V032KetudukeStates : StateMachineBuilder
             .ActivateOnEnter<FlukeTyphoonAnila>()
             .ActivateOnEnter<Roar>()
             .ActivateOnEnter<HundredLashings>()
+            .ActivateOnEnter<Shock>()
             .ActivateOnEnter<AerialShock>();
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 961, NameID = 12605, Contributors = "croizat (ported from upstream by LTS)")]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 961, NameID = 12605, Contributors = "croizat (ported from upstream and modified by The Combat Reborn Team - LTS)")]
 public sealed class V032Ketuduke(WorldState ws, Actor primary) : BossModule(ws, primary, new(-790, -395), new ArenaBoundsSquare(20));

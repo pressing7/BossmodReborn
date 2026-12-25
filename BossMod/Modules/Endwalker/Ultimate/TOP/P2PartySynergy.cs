@@ -11,13 +11,15 @@ sealed class P2PartySynergy(BossModule module) : CommonAssignments(module)
     protected override (GroupAssignmentUnique assignment, bool global) Assignments()
     {
         var config = Service.Config.Get<TOPConfig>();
-        return (config.P2PartySynergyAssignments, config.P2PartySynergyGlobalPriority);
+        return (config.PartySynergyAssignments, config.PartySynergyGlobalPriority);
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (ActiveGlitch != Glitch.Unknown)
+        {
             hints.Add($"Glitch: {ActiveGlitch}");
+        }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -28,9 +30,13 @@ sealed class P2PartySynergy(BossModule module) : CommonAssignments(module)
             var distSq = (partner.Position - actor.Position).LengthSq();
             var range = DistanceRange;
             if (distSq < range.min * range.min)
+            {
                 hints.Add("Move away from partner!");
+            }
             else if (distSq > range.max * range.max)
+            {
                 hints.Add("Move closer to partner!");
+            }
         }
     }
 
@@ -60,13 +66,13 @@ sealed class P2PartySynergy(BossModule module) : CommonAssignments(module)
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
-        // North to south: circle, triangle, square, cross (G2 reverses for Remote Glitch).
+        // Korean north to south: circle, triangle, square, cross (G2 reverses for Remote Glitch).
         var order = iconID switch
         {
-            (uint)IconID.PartySynergyCircle => 1,
-            (uint)IconID.PartySynergyTriangle => 2,
-            (uint)IconID.PartySynergySquare => 3,
-            (uint)IconID.PartySynergyCross => 4,
+            (uint)IconID.PartySynergyCircle => _config.UseNAUR ? 3 : 1,
+            (uint)IconID.PartySynergyTriangle => _config.UseNAUR ? 4 : 2,
+            (uint)IconID.PartySynergySquare => _config.UseNAUR ? 2 : 3,
+            (uint)IconID.PartySynergyCross => _config.UseNAUR ? 1 : 4,
             _ => 0
         };
         Assign(actor, order);
@@ -90,16 +96,20 @@ sealed class P2PartySynergy(BossModule module) : CommonAssignments(module)
     public int GetNorthSouthOrder(PlayerState st)
     {
         if (st.Group is < 1 or > 2)
+        {
             return 0;
+        }
 
         if (st.Group == 1 || ActiveGlitch == Glitch.Mid)
+        {
             return st.Order;
+        }
 
         return st.Order switch
         {
             1 => 4,
-            2 => _config.P2PartySynergyG2ReverseAll ? 3 : 2,
-            3 => _config.P2PartySynergyG2ReverseAll ? 2 : 3,
+            2 => _config.PartySynergyG2ReverseAll ? 3 : 2,
+            3 => _config.PartySynergyG2ReverseAll ? 2 : 3,
             4 => 1,
             _ => 0
         };
@@ -116,13 +126,18 @@ sealed class P2PartySynergyDoubleAOEs(BossModule module) : Components.GenericAOE
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.BeyondStrength or (uint)AID.EfficientBladework or (uint)AID.SuperliminalSteel or (uint)AID.OptimizedBlizzard)
+        {
             ++NumCasts;
+        }
     }
 
     public override void OnActorPlayActionTimelineEvent(Actor actor, ushort id)
     {
         if (id != 0x1E43)
+        {
             return;
+        }
+
         var pos = actor.Position.Quantized();
         var act = WorldState.FutureTime(5.1d);
         var rot = actor.Rotation;
@@ -157,13 +172,15 @@ sealed class P2PartySynergyOptimizedFire : Components.UniformStackSpread
 {
     public P2PartySynergyOptimizedFire(BossModule module) : base(module, default, 7f)
     {
-        AddSpreads(Raid.WithoutSlot(true, true, true));
+        AddSpreads(Raid.WithoutSlot(true, true, true), WorldState.FutureTime(6.4d));
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.OptimizedFire)
+        {
             Spreads.Clear();
+        }
     }
 }
 
@@ -196,17 +213,23 @@ sealed class P2PartySynergyOpticalLaser(TOP module) : Components.GenericAOEs(mod
         Arena.Actor(_source, Colors.Object, true);
         var pos = AssignedPosition(pcSlot);
         if (pos != default)
+        {
             Arena.ZoneCircleOutline(Arena.Center + pos, 1f, Colors.Safe);
+        }
     }
 
     private WDir AssignedPosition(int slot)
     {
         if (_synergy == null || _source == null || _activation == default)
+        {
             return default;
+        }
 
         var ps = _synergy.PlayerStates[slot];
         if (ps.Order == 0 || ps.Group == 0 || _synergy.ActiveGlitch == P2PartySynergy.Glitch.Unknown)
+        {
             return default;
+        }
 
         var eyeOffset = _source.Position - Arena.Center;
         var toRelNorth = eyeOffset.Normalized();
@@ -218,14 +241,8 @@ sealed class P2PartySynergyOpticalLaser(TOP module) : Components.GenericAOEs(mod
 
 sealed class P2PartySynergyDischarger(BossModule module) : Components.GenericKnockback(module, (uint)AID.Discharger)
 {
-    private readonly Knockback[] _oneKnockback = new Knockback[1];
-    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor)
-    {
-        {
-            _oneKnockback[0] = new(Arena.Center, 13f); // TODO: activation
-            return _oneKnockback;
-        }
-    }
+    private readonly Knockback[] _oneKnockback = [new(module.Center, 13f, module.WorldState.FutureTime(module.StateMachine.ActivePhaseIndex == 1 ? 6.9d : 5.9d))];
+    public override ReadOnlySpan<Knockback> ActiveKnockbacks(int slot, Actor actor) => _oneKnockback;
 }
 
 class P2PartySynergyEfficientBladework : Components.GenericAOEs
@@ -246,7 +263,9 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
         _sources.AddRange(module.Enemies((uint)OID.OmegaF));
         // by default, use same group as for synergy
         if (_synergy != null)
+        {
             _firstGroup = Raid.WithSlot(true, true, true).WhereSlot(s => _synergy.PlayerStates[s].Group == 1).Mask();
+        }
     }
 
     private AOEInstance[] _aoesBuffer = [];
@@ -257,10 +276,16 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
             var count = _sources.Count;
             var aoesLen = count;
             if (_aoesBuffer.Length < aoesLen)
+            {
                 _aoesBuffer = new AOEInstance[aoesLen];
+            }
+
             var aoes = _aoesBuffer;
             for (var i = 0; i < count; ++i)
+            {
                 aoes[i] = new(_shape, _sources[i].Position.Quantized(), default, _activation);
+            }
+
             return aoes.AsSpan(0, aoesLen);
         }
         return [];
@@ -269,20 +294,26 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_swaps.Length > 0)
+        {
             hints.Add($"Swaps: {_swaps}");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         var pos = AssignedPosition(pcSlot);
         if (pos != default)
+        {
             Arena.ZoneCircleOutline(Arena.Center + pos, 1f, Colors.Safe);
+        }
     }
 
     public override void OnActorPlayActionTimelineEvent(Actor actor, ushort id)
     {
         if (id == 0x1E43 && actor.OID == (uint)OID.OmegaMHelper)
+        {
             _sources.Add(actor);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -293,7 +324,7 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
                 ++NumCasts;
                 break;
             case (uint)AID.OpticalLaser:
-                _activation = WorldState.FutureTime(9.8d);
+                _activation = WorldState.FutureTime(11.2d);
                 break;
         }
     }
@@ -316,7 +347,7 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
                     // need adjust
                     var s1Order = _synergy.GetNorthSouthOrder(s1);
                     var s2Order = _synergy.GetNorthSouthOrder(s2);
-                    var adjustOrder = _config.P2PartySynergyStackSwapSouth
+                    var adjustOrder = _config.PartySynergyStackSwapSouth
                         ? s1Order > s2Order ? s1.Order : s2.Order // south = higher order will swap
                         : s1Order > s2Order ? s2.Order : s1.Order; // north = lower
 
@@ -326,7 +357,10 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
                         {
                             _firstGroup.Toggle(s);
                             if (_swaps.Length > 0)
+                            {
                                 _swaps += ", ";
+                            }
+
                             _swaps += Raid[s]?.Name ?? "";
                         }
                     }
@@ -342,7 +376,9 @@ class P2PartySynergyEfficientBladework : Components.GenericAOEs
     private WDir AssignedPosition(int slot)
     {
         if (_activation == default || _synergy == null || _sources.Count == 0)
+        {
             return default;
+        }
 
         // assumption: first source (F) is our relative north, G1 always goes to relative west, G2 goes to relative S/E depending on glitch
         var relNorth = 1.4f * (_sources[0].Position - Arena.Center);
@@ -357,7 +393,9 @@ sealed class P2PartySynergySpotlight(BossModule module) : Components.UniformStac
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.Spotlight)
+        {
             _stackTargets.Add(actor);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -365,7 +403,7 @@ sealed class P2PartySynergySpotlight(BossModule module) : Components.UniformStac
         switch (spell.Action.ID)
         {
             case (uint)AID.Discharger:
-                AddStacks(_stackTargets);
+                AddStacks(_stackTargets, WorldState.FutureTime(4.3d));
                 break;
             case (uint)AID.Spotlight:
                 Stacks.RemoveAll(s => s.Target.InstanceID == spell.MainTargetID);

@@ -13,11 +13,15 @@ sealed class P3DarkdragonDiveCounter(BossModule module) : Components.GenericTowe
             _ => 0
         };
         if (numSoakers == 0)
+        {
             return;
+        }
 
-        Towers.Add(new(spell.LocXZ, 5f, numSoakers, numSoakers));
+        Towers.Add(new(spell.LocXZ, 5f, numSoakers, numSoakers, activation: Module.CastFinishAt(spell)));
         if (Towers.Count == 4)
+        {
             InitAssignments();
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
@@ -50,7 +54,9 @@ sealed class P3DarkdragonDiveCounter(BossModule module) : Components.GenericTowe
         int[] towerIndices = [-1, -1, -1, -1];
         var count = Towers.Count;
         for (var i = 0; i < count; ++i)
+        {
             towerIndices[ClassifyTower(Towers[i].Position)] = i;
+        }
 
         var config = Service.Config.Get<DSW2Config>();
         var assign = config.P3DarkdragonDiveCounterGroups.Resolve(Raid);
@@ -60,12 +66,23 @@ sealed class P3DarkdragonDiveCounter(BossModule module) : Components.GenericTowe
             if (group < 4 && Towers[towerIndices[pos]].MinSoakers == 1)
             {
                 // flex
-                pos = FlexOrder(pos, config.P3DarkdragonDiveCounterPreferCCWFlex).First(p => Towers[towerIndices[p]].MinSoakers > 2);
+                var flex = FlexOrder(pos, config.P3DarkdragonDiveCounterPreferCCWFlex);
+                for (var i = 0; i < flex.Length; ++i)
+                {
+                    if (Towers[towerIndices[flex[i]]].MinSoakers > 2)
+                    {
+                        pos = flex[i];
+                        break;
+                    }
+                }
             }
 
             ref var tower = ref Towers.AsSpan()[towerIndices[pos]];
             if (tower.ForbiddenSoakers.None())
+            {
                 tower.ForbiddenSoakers = new(0xff);
+            }
+
             tower.ForbiddenSoakers.Clear(slot);
         }
     }

@@ -1,16 +1,33 @@
 ﻿namespace BossMod.Shadowbringers.Ultimate.TEA;
 
-sealed class P3Inception4Cleaves(BossModule module) : Components.GenericBaitAway(module, (uint)AID.AlphaSwordP3)
+sealed class P3Inception4Cleaves(BossModule module) : Components.GenericBaitAway(module, (uint)AID.AlphaSwordP3, damageType: AIHints.PredictedDamageType.Raidwide)
 {
     private readonly AOEShapeCone _shape = new(30f, 45f.Degrees());
     private readonly TEA bossmod = (TEA)module;
+    private DateTime _activation = module.WorldState.FutureTime(6d);
 
     public override void Update()
     {
         CurrentBaits.Clear();
         var source = bossmod.CruiseChaser();
         if (source != null)
-            CurrentBaits.AddRange(Raid.WithoutSlot(false, true, true).SortedByRange(source.Position).Take(3).Select(t => new Bait(source, t, _shape)));
+        {
+            List<Actor> sorted = [];
+            Raid.WithoutSlot(false, true, true).SortedByRange(source.Position, sorted);
+            for (var i = 0; i < sorted.Count && i < 3; ++i)
+            {
+                CurrentBaits.Add(new(source, sorted[i], _shape, _activation));
+            }
+        }
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+        if (spell.Action.ID == WatchedAction)
+        {
+            _activation = WorldState.FutureTime(1.1d);
+        }
     }
 }
 
@@ -39,6 +56,7 @@ sealed class P3Inception4Hints(BossModule module) : BossComponent(module)
 
         var center = Arena.Center;
         var bjDir = Angle.FromDirection(jumpSrc.Position - center).ToDirection();
+        var naur = Service.Config.Get<TEAConfig>().UseNAUR;
 
         var raid = Raid.WithSlot(true, true, true);
         var len = raid.Length;
@@ -60,6 +78,10 @@ sealed class P3Inception4Hints(BossModule module) : BossComponent(module)
                 {
                     _safespots[slot].Add(center - bjDir * 18.5f);
                 }
+            }
+            else if (actor.Role == Role.Healer && naur && TEANaur.Assignment(Module, slot) is var healer && healer is PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2)
+            {
+                _safespots[slot].Add(center + new WDir(default, healer == PartyRolesConfig.Assignment.H1 ? 2.5f : -2.5f));
             }
             else if (actor.Role == Role.Healer)
             {

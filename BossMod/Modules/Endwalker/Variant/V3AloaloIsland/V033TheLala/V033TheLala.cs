@@ -42,9 +42,11 @@ public enum AID : uint
 
     FloralFigure = 34944, // Boss->self, 3.0s cast, single-target, spawn Kapokapo
     RollingSpout = 34945, // Kapokapo->self, 5.0s cast, range 4-12 donut
+    RollingSpoutLong = 35435, // Kapokapo->self, 20.0s cast, range 4-12 donut
 
     ConstructiveFigure = 34948, // Boss->self, 3.0s cast, single-target, spawn AloaloGolem
     AeroII = 34949, // AloaloGolem->self, 9.3s cast, range 50 width 8 rect
+    AeroIILong = 35437, // AloaloGolem->self, 20.0s cast, range 50 width 8 rect
 
     VolcanicCoordinates = 36140, // Boss->self, 3.0s cast, single-target, visual
     VolcanicCoordinatesAOE = 36141, // Helper->location, 5.0s cast, range 6 circle
@@ -93,24 +95,42 @@ sealed class ArcanePlot(BossModule module) : Components.GenericAOEs(module)
         for (var i = 0; i < _aoes.Count; ++i)
         {
             if (_aoes[i].Check(pos))
+            {
                 return true;
+            }
         }
         return false;
     }
 
-    public IEnumerable<WPos> ActiveTileOrigins => _aoes.Select(a => a.Origin);
+    public WPos[] ActiveTileOrigins
+    {
+        get
+        {
+            var origins = new WPos[_aoes.Count];
+            for (var i = 0; i < origins.Length; ++i)
+            {
+                origins[i] = _aoes[i].Origin;
+            }
+
+            return origins;
+        }
+    }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (_aoes.Count == 0)
+        {
             return;
+        }
 
         // only forbid imminent/active
         var horizon = WorldState.FutureTime(1.5f);
         foreach (var c in _aoes)
         {
             if (c.Risky && c.Activation <= horizon)
+            {
                 hints.AddForbiddenZone(c.Shape, c.Origin, c.Rotation, c.Activation);
+            }
         }
 
         if (SafeZoneCenters.Count > 0)
@@ -153,8 +173,12 @@ sealed class ArcanePlot(BossModule module) : Components.GenericAOEs(module)
     {
         SafeZoneCenters.Clear();
         for (var z = -16; z <= 16; z += 8)
+        {
             for (var x = -16; x <= 16; x += 8)
+            {
                 SafeZoneCenters.Add(Module.Center + new WDir(x, z));
+            }
+        }
     }
 
     public override void OnActorCreated(Actor actor)
@@ -188,15 +212,31 @@ sealed class ArcanePlot(BossModule module) : Components.GenericAOEs(module)
     private void RefreshExpiry()
     {
         if (_aoes.Count == 0)
+        {
             return;
-        _expire = _aoes.Max(a => a.Activation).AddSeconds(5f);
+        }
+
+        var latest = _aoes[0].Activation;
+        for (var i = 1; i < _aoes.Count; ++i)
+        {
+            if (_aoes[i].Activation > latest)
+            {
+                latest = _aoes[i].Activation;
+            }
+        }
+        _expire = latest.AddSeconds(5f);
     }
 
     private DateTime? FirstPulseActivation(WPos origin)
     {
         foreach (var a in WorldState.Actors)
+        {
             if (a.CastInfo != null && a.CastInfo.Action.ID == (uint)AID.BrightPulseFirst && a.Position.AlmostEqual(origin, 1))
+            {
                 return Module.CastFinishAt(a.CastInfo);
+            }
+        }
+
         return null;
     }
 
@@ -205,7 +245,9 @@ sealed class ArcanePlot(BossModule module) : Components.GenericAOEs(module)
         var pos = actor.Position;
         var offset = 8 * actor.Rotation.ToDirection();
         if (preAdvance)
+        {
             pos += offset;
+        }
 
         for (var i = 0; i < 5; ++i)
         {
@@ -234,7 +276,9 @@ sealed class Analysis(BossModule module) : BossComponent(module)
             _ => null
         };
         if (offset != null && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0 && slot < SafeDir.Length)
+        {
             SafeDir[slot] = offset.Value;
+        }
     }
 }
 
@@ -253,24 +297,36 @@ sealed class TargetedLight(BossModule module) : Components.GenericGaze(module)
     public override ReadOnlySpan<Eye> ActiveEyes(int slot, Actor actor)
     {
         _eyesBuffer.Clear();
-        if (_showEye || Active)
+        if (slot is >= 0 and < PartyState.MaxPartySize && (_showEye || Active))
+        {
             _eyesBuffer.Add(new(Module.PrimaryActor.Position, _activation, _safeDir[slot], inverted: true)); // players must face the eye
+        }
+
         return CollectionsMarshal.AsSpan(_eyesBuffer);
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (!Active)
+        {
             return;
+        }
+
         base.AddAIHints(slot, actor, assignment, hints);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (_rotation[slot] != default)
+        if (slot is >= 0 and < PartyState.MaxPartySize && _rotation[slot] != default)
+        {
             hints.Add($"Rotation: {(_rotation[slot].Rad < 0 ? "CW" : "CCW")}", false);
+        }
+
         if (!Active)
+        {
             return;
+        }
+
         base.AddHints(slot, actor, hints);
     }
 
@@ -283,7 +339,9 @@ sealed class TargetedLight(BossModule module) : Components.GenericGaze(module)
             _ => 0
         };
         if (count != 0 && Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0 && slot < _rotationCount.Length)
+        {
             _rotationCount[slot] = count;
+        }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
@@ -295,25 +353,37 @@ sealed class TargetedLight(BossModule module) : Components.GenericGaze(module)
             _ => default
         };
         if (rot == default || Raid.FindSlot(actor.InstanceID) is var slot && slot < 0 || slot >= _rotation.Length)
+        {
             return;
+        }
 
         var count = _rotationCount[slot] == 0 ? 1 : _rotationCount[slot];
         _rotation[slot] = rot * count;
         if (_analysis != null)
+        {
             _safeDir[slot] = _analysis.SafeDir[slot] + _rotation[slot];
+        }
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID != (uint)AID.TargetedLightAOE)
+        {
             return;
+        }
 
         _showEye = true;
         _activation = Module.CastFinishAt(spell);
         if (_analysis != null)
+        {
             for (var i = 0; i < _safeDir.Length; ++i)
+            {
                 if (_rotation[i] == default)
+                {
                     _safeDir[i] = _analysis.SafeDir[i];
+                }
+            }
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
@@ -322,13 +392,20 @@ sealed class TargetedLight(BossModule module) : Components.GenericGaze(module)
         {
             case (uint)AID.TargetedLight:
                 Active = true;
-                _activation = WorldState.Actors.FirstOrDefault(a => a.CastInfo != null && a.CastInfo.Action.ID == (uint)AID.TargetedLightAOE) is Actor helper
+                _activation = WorldState.Actors.FirstMatching(a => a.CastInfo != null && a.CastInfo.Action.ID == (uint)AID.TargetedLightAOE) is Actor helper
                     ? Module.CastFinishAt(helper.CastInfo)
                     : WorldState.FutureTime(0.5f);
                 if (_analysis != null)
+                {
                     for (var i = 0; i < _safeDir.Length; ++i)
+                    {
                         if (_rotation[i] == default)
+                        {
                             _safeDir[i] = _analysis.SafeDir[i];
+                        }
+                    }
+                }
+
                 break;
             case (uint)AID.TargetedLightAOE:
                 ++NumCasts;
@@ -353,16 +430,25 @@ sealed class CalculatedTrajectory : Components.GenericForcedMarch
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (!_armed)
+        {
             return;
-        if (_rotation[slot] != default)
+        }
+
+        if (slot is >= 0 and < PartyState.MaxPartySize && _rotation[slot] != default)
+        {
             hints.Add($"Rotation: {(_rotation[slot].Rad < 0 ? "CW" : "CCW")}", false);
+        }
+
         base.AddHints(slot, actor, hints);
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (!_armed)
+        {
             return;
+        }
+
         base.DrawArenaForeground(pcSlot, pc);
     }
 
@@ -417,25 +503,35 @@ sealed class CalculatedTrajectory : Components.GenericForcedMarch
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.CalculatedTrajectory)
+        {
             _armed = true;
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
         if (!_armed)
+        {
             return;
+        }
 
         switch (status.ID)
         {
             case (uint)SID.TimesThreePlayer:
                 _activation = status.ExpireAt;
                 if (Raid.FindSlot(actor.InstanceID) is var slot1 && slot1 >= 0 && slot1 < _rotationCount.Length)
+                {
                     _rotationCount[slot1] = -1;
+                }
+
                 break;
             case (uint)SID.TimesFivePlayer:
                 _activation = status.ExpireAt;
                 if (Raid.FindSlot(actor.InstanceID) is var slot2 && slot2 >= 0 && slot2 < _rotationCount.Length)
+                {
                     _rotationCount[slot2] = 1;
+                }
+
                 break;
             case (uint)SID.ForcedMarch:
                 State.GetOrAdd(actor.InstanceID).PendingMoves.Clear();
@@ -450,14 +546,18 @@ sealed class CalculatedTrajectory : Components.GenericForcedMarch
         {
             DeactivateForcedMovement(actor);
             if (NumActiveForcedMarches == 0)
+            {
                 _armed = false;
+            }
         }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (!_armed)
+        {
             return;
+        }
 
         var rot = iconID switch
         {
@@ -466,7 +566,9 @@ sealed class CalculatedTrajectory : Components.GenericForcedMarch
             _ => default
         };
         if (rot == default || Raid.FindSlot(actor.InstanceID) is var slot && slot < 0 || slot >= _rotationCount.Length)
+        {
             return;
+        }
 
         var count = _rotationCount[slot] == 0 ? 1 : _rotationCount[slot];
         _rotation[slot] = rot * count;
@@ -476,8 +578,8 @@ sealed class CalculatedTrajectory : Components.GenericForcedMarch
 
 sealed class FlailSmash(BossModule module) : Components.ProximityAOEs(module, (uint)AID.FlailSmash, 25);
 sealed class FlailSmashLong(BossModule module) : Components.ProximityAOEs(module, (uint)AID.FlailSmashLong, 25);
-sealed class RollingSpout(BossModule module) : Components.SimpleAOEs(module, (uint)AID.RollingSpout, new AOEShapeDonut(4, 12));
-sealed class AeroII(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AeroII, new AOEShapeRect(50, 4));
+sealed class RollingSpout(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.RollingSpout, (uint)AID.RollingSpoutLong], new AOEShapeDonut(4, 12));
+sealed class AeroII(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.AeroII, (uint)AID.AeroIILong], new AOEShapeRect(50, 4));
 sealed class VolcanicCoordinates(BossModule module) : Components.SimpleAOEs(module, (uint)AID.VolcanicCoordinatesAOE, 6);
 
 sealed class V033TheLalaStates : StateMachineBuilder
@@ -500,5 +602,5 @@ sealed class V033TheLalaStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 961, NameID = 12639, Contributors = "croizat (ported from upstream by LTS)")]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 961, NameID = 12639, Contributors = "croizat (ported from upstream and modified by The Combat Reborn Team - LTS)")]
 public sealed class V033TheLala(WorldState ws, Actor primary) : BossModule(ws, primary, new(135, -870), new ArenaBoundsSquare(20));

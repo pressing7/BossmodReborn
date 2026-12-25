@@ -18,7 +18,7 @@ sealed class P1Fireball(BossModule module) : Components.StackWithIcon(module, (u
             {
                 BitMask forbidden = default;
 
-                if (_config.P1Fireball1LBHints)
+                if (_config.Fireball1LBHints)
                 {
                     var assignments = _prc.AssignmentsPerSlot(Raid);
                     var len = assignments.Length;
@@ -88,6 +88,8 @@ sealed class P1Fireball(BossModule module) : Components.StackWithIcon(module, (u
         {
             return;
         }
+
+        hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask() & ~Stacks.Ref(0).ForbiddenPlayers, Stacks.Ref(0).Activation, AIHints.PredictedDamageType.Shared);
 
         var baiters = Module.FindComponent<P1LiquidHell>()?.Baiters;
 

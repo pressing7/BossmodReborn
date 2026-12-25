@@ -26,7 +26,10 @@ sealed class P6WaveCannonExaflare(BossModule module) : Components.Exaflare(modul
                 {
                     AdvanceLine(line, pos);
                     if (line.ExplosionsLeft == 0)
+                    {
                         Lines.RemoveAt(i);
+                    }
+
                     return;
                 }
             }
@@ -35,15 +38,20 @@ sealed class P6WaveCannonExaflare(BossModule module) : Components.Exaflare(modul
     }
 }
 
-sealed class P6WaveCannonProteans(BossModule module) : Components.GenericBaitAway(module)
+sealed class P6WaveCannonProteans(BossModule module) : Components.GenericBaitAway(module, damageType: AIHints.PredictedDamageType.Raidwide)
 {
     private static readonly AOEShapeRect _shape = new(100f, 4f);
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.P6WaveCannonProtean)
+        {
+            var activation = Module.CastFinishAt(spell, -7.85d);
             foreach (var p in Raid.WithoutSlot(true, true, true))
-                CurrentBaits.Add(new(caster, p, _shape));
+            {
+                CurrentBaits.Add(new(caster, p, _shape, activation));
+            }
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -52,7 +60,17 @@ sealed class P6WaveCannonProteans(BossModule module) : Components.GenericBaitAwa
         {
             ++NumCasts;
             if (spell.Targets.Count == 1)
+            {
                 CurrentBaits.RemoveAll(b => b.Target.InstanceID == spell.Targets[0].ID);
+            }
+
+            var activation = WorldState.FutureTime(1.95d);
+            var baits = CollectionsMarshal.AsSpan(CurrentBaits);
+            var len = baits.Length;
+            for (var i = 0; i < len; ++i)
+            {
+                baits[i].Activation = activation;
+            }
         }
     }
 }
@@ -64,6 +82,7 @@ sealed class P6WaveCannonWildCharge(BossModule module) : Components.GenericWildC
         if (spell.Action.ID == (uint)AID.P6WaveCannonProtean)
         {
             Source = caster;
+            Activation = Module.CastFinishAt(spell, 0.45d);
             // TODO: find out how it selects target...
             var targetAssigned = false;
             foreach (var (i, p) in Raid.WithSlot(true, true, true))

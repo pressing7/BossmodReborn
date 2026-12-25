@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile actual DMU solver/component bodies in a small, game-independent event host.
 
-Requires Python 3.10+ and the .NET 11 SDK. No third-party Python/NuGet packages.
+Requires Python 3.10+ and the .NET 10 SDK. No third-party Python/NuGet packages.
 This tests logic and event ordering, not Dalamud rendering or replay integration.
 """
 import argparse
@@ -31,7 +31,7 @@ def block(source, pattern):
 
 
 def klass(source, name):
-    return block(source, rf'^(?:sealed |static )?class {name}\b[^\n]*')
+    return block(source, rf'^(?:sealed |static )?(?:partial )?class {name}\b[^\n]*')
 
 
 def method(source, name):
@@ -43,27 +43,31 @@ def prepare(destination):
               'using System.Numerics; using System.Runtime.InteropServices;\n'
               'namespace BossMod.Dawntrail.Ultimate.DMU;\n')
     selections = {
-        'Phase2.cs': ['ForsakenKoreanAssignments', 'Trine', 'DMUHelpers'],
-        'Phase3.cs': ['KoreanP3Positions', 'KoreanP3BlackHoleAssignments'],
-        'Phase5.cs': ['KoreanP5Positions', 'Celestriad', 'P5ForsakenBait'],
+        'Phase2.cs': ['Trine', 'DMUHelpers'],
+        'KoreanPhase2.cs': ['ForsakenKoreanAssignments', 'Trine'],
+        'KoreanPhase3.cs': ['KoreanP3Positions', 'KoreanP3BlackHoleAssignments'],
+        'Phase5.cs': ['Celestriad', 'P5ForsakenBait'],
+        'KoreanPhase5.cs': ['KoreanP5Positions', 'Celestriad', 'P5ForsakenBait'],
+        'DMUNaur.cs': ['DMUNaur'],
     }
     for filename, names in selections.items():
         original = (DMU / filename).read_text(encoding='utf-8-sig')
         source += '\n'.join(klass(original, name) for name in names) + '\n'
         if filename == 'Phase2.cs':
             shapes = klass(original, 'ForsakenShapes')
+            helpers = klass((DMU / 'KoreanPhase2.cs').read_text(encoding='utf-8-sig'), 'ForsakenShapes')
             # The inline enum already contains its entire body.
             shape_enum = re.search(r'public enum Shape[^\n]*\}', shapes).group()
             source += ('static class ForsakenShapes {\n' + shape_enum + '\n'
-                       + method(shapes, 'KoreanTowerPosition') + '\n'
-                       + method(shapes, 'KoreanHelperPosition') + '\n}\n')
+                       + method(helpers, 'KoreanTowerPosition') + '\n'
+                       + method(helpers, 'KoreanHelperPosition') + '\n}\n')
     enums = (DMU / 'DMUEnums.cs').read_text(encoding='utf-8-sig')
     for name in ['AID', 'OID', 'SID', 'Animations']:
         source += block(enums, rf'^public enum {name}\b[^\n]*') + '\n'
     config = (DMU / 'DMUConfig.cs').read_text(encoding='utf-8-sig')
-    enum = block(config, r'^    public enum P2ForsakenStrategy[^\n]*')
-    enum = re.sub(r'^\s*\[PropertyDisplay[^\n]*\]\s*$', '', enum, flags=re.MULTILINE)
-    source += 'static class DMUConfig {\n' + enum + '\n}\n'
+    # Exercise the complete strategy resolution and old save names, not just the enum.
+    source += '\n'.join(line for line in config.splitlines()
+                        if not line.lstrip().startswith(('[', 'namespace '))) + '\n'
     (destination / 'Production.cs').write_text(source, encoding='utf-8')
     for name in ['WPosDir', 'Angle', 'BitMask']:
         original = (ROOT / f'BossMod/Util/{name}.cs').read_text(encoding='utf-8-sig')
@@ -73,7 +77,7 @@ def prepare(destination):
         (destination / name).write_text(Path(__file__).with_name(name).read_text(encoding='utf-8'), encoding='utf-8')
     (destination / 'Regression.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
     <LangVersion>preview</LangVersion><UseSharedCompilation>false</UseSharedCompilation>
     <NoWarn>CS9113;CS0649</NoWarn>

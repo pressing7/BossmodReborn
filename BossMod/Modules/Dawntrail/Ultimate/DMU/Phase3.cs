@@ -29,9 +29,15 @@ sealed class TheDecisiveBattle(BossModule module) : BossComponent(module)
         hints.Add(IsChaosAssignment(assignment) ? "Stand close to Chaos" : "Stand away from Chaos", false);
     }
 
-    private bool IsChaosAssignment(PartyRolesConfig.Assignment assignment) => dmuConfig.P3DecisiveBattleSwapTanks
-        ? assignment is PartyRolesConfig.Assignment.OT or PartyRolesConfig.Assignment.H2 or PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2
-        : assignment is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.H2 or PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2;
+    private bool IsChaosAssignment(PartyRolesConfig.Assignment assignment) => assignment switch
+    {
+        PartyRolesConfig.Assignment.MT => !dmuConfig.DecisiveBattleSwapTanks,
+        PartyRolesConfig.Assignment.OT => dmuConfig.DecisiveBattleSwapTanks,
+        PartyRolesConfig.Assignment.H1 => !dmuConfig.UseKorean,
+        PartyRolesConfig.Assignment.H2 => dmuConfig.UseKorean,
+        PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2 => true,
+        _ => false
+    };
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
@@ -94,7 +100,7 @@ sealed class TheDecisiveBattle(BossModule module) : BossComponent(module)
 
 sealed class BowelsOfAgony(BossModule module) : Components.RaidwideCast(module, (uint)AID.BowelsOfAgony);
 
-sealed class Crystals(BossModule module) : BossComponent(module)
+sealed partial class Crystals(BossModule module) : BossComponent(module)
 {
     public List<(Actor actor, uint colour)> crystals = [];
     public List<(Actor actor, uint colour)> crystalsStored = []; // Used as a reference point for where the crystals were for easier hint logic
@@ -106,7 +112,9 @@ sealed class Crystals(BossModule module) : BossComponent(module)
         for (var i = 0; i < count; ++i)
         {
             if (crystalsStored[i].actor.OID == oid)
+            {
                 return crystalsStored[i];
+            }
         }
         return default;
     }
@@ -121,7 +129,9 @@ sealed class Crystals(BossModule module) : BossComponent(module)
         for (var i = 0; i < count && result.Count < 2; ++i)
         {
             if (debuffPlayers[i].debuff.ID == sid)
+            {
                 result.Add(debuffPlayers[i]);
+            }
         }
         return result;
     }
@@ -160,6 +170,7 @@ sealed class Crystals(BossModule module) : BossComponent(module)
         if (status.ID is ((uint)SID.DynamicFluid) or ((uint)SID.Entropy))
         {
             debuffPlayers.RemoveAll(d => d.actor == actor);
+            resolvedDebuffPlayers.Add(actor.InstanceID);
         }
     }
 
@@ -219,14 +230,74 @@ sealed class Crystals(BossModule module) : BossComponent(module)
         return off.LengthSq() > maxR * maxR ? Module.Center + off.Normalized() * maxR : pos;
     }
 
-    public WPos KefkaBinRangedCrystalSpot(WPos crystalPos, bool isR1)
+    public WPos KefkaBinRangedCrystalSpot(WPos crystalPos, WPos windPos, bool isR1)
     {
         var dir = (crystalPos - Module.Center).Normalized();
-        var pos = isR1
-            ? crystalPos + dir * 4.5f + dir.OrthoR() * 2.5f
-            : crystalPos + dir * 3.5f + dir.OrthoL() * 4.5f;
-        return ClampToArena(pos);
+        var towardWind = dir.OrthoL().Dot(windPos - Module.Center) > 0f ? 1f : -1f;
+        var angle = (isR1 ? -25f : 25f) * towardWind;
+        return ClampToArena(Module.Center + dir.Rotate(angle.Degrees()) * 18.0f);
     }
+
+    public WPos? SG3KSpot(Actor player, uint resolvingSid, uint resolvingCrystalOid)
+    {
+        if (crystalsStored.Count != 3)
+        {
+            return null;
+        }
+
+        var resolving = StoredCrystal(resolvingCrystalOid);
+        var wind = StoredCrystal((uint)OID.WindP3);
+        if (resolving.actor == null || wind.actor == null)
+        {
+            return null;
+        }
+
+        var center = Module.Center;
+        var dir = (resolving.actor.Position - center).Normalized();
+        if (HasDebuff(player, resolvingSid))
+        {
+            return player.Class.IsSupport() ? ClampToArena(center + dir * 20.0f) : center + dir * 10.0f;
+        }
+
+        var otherSid = resolvingSid == (uint)SID.Entropy ? (uint)SID.DynamicFluid : (uint)SID.Entropy;
+        if (HasDebuff(player, otherSid))
+        {
+            return center + dir * 10.0f + dir.OrthoL() * 2.0f;
+        }
+
+        if (HadResolvedDebuff(player))
+        {
+            return null;
+        }
+
+        var windDir = (wind.actor.Position - center).Normalized();
+        return center + windDir * (player.Class.IsSupport() ? 8.5f : 11.0f);
+    }
+
+    public string SG3KHint(Actor player, uint resolvingSid)
+    {
+        if (HasDebuff(player, resolvingSid))
+        {
+            return player.Class.IsSupport() ? "Resolve element at the wall behind the crystal" : "Resolve element just outside the waymark next to the crystal";
+        }
+
+        var otherSid = resolvingSid == (uint)SID.Entropy ? (uint)SID.DynamicFluid : (uint)SID.Entropy;
+        if (HasDebuff(player, otherSid))
+        {
+            return "Stand beside the element DPS, get knocked back by the crystal";
+        }
+
+        if (HadResolvedDebuff(player))
+        {
+            return "Get knocked back: Fire = dead center, Water = inner ring";
+        }
+
+        return player.Class.IsSupport() ? "Bait Wind: in line with the intercard waymark" : "Bait Wind: a step behind your support";
+    }
+
+    private readonly List<ulong> resolvedDebuffPlayers = [];
+
+    private bool HadResolvedDebuff(Actor player) => resolvedDebuffPlayers.Contains(player.InstanceID);
 
     public bool HasDebuff(Actor player, uint sid)
     {
@@ -234,7 +305,9 @@ sealed class Crystals(BossModule module) : BossComponent(module)
         for (var i = 0; i < list.Count; ++i)
         {
             if (list[i].actor == player)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -250,40 +323,13 @@ sealed class Crystals(BossModule module) : BossComponent(module)
 
 sealed class ThunderIII(BossModule module) : Components.SimpleAOEs(module, (uint)AID.ThunderIII, new AOEShapeCircle(15.0f));
 
-static class KoreanP3Positions
-{
-    public static WPos Crystal(WPos center, WDir wind, WDir water, PartyRolesConfig.Assignment role)
-    {
-        wind = wind.Normalized();
-        if (role is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT or PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2)
-            return center + wind * 4f;
-        if (role is PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2)
-            return center + wind.Rotate(20f.Degrees()) * 20f;
-        var towardsWater = wind.OrthoL().Dot(water) > 0 ? 1f : -1f;
-        return center + wind.Rotate((towardsWater * (role == PartyRolesConfig.Assignment.R1 ? 110f : 70f)).Degrees()) * 20f;
-    }
-
-    public static WPos Slap(WPos center, WDir facing, bool leftHand, Role role)
-    {
-        var north = -facing;
-        var degrees = leftHand ? role switch { Role.Tank => 45f, Role.Healer => 90f, _ => 135f } : 90f;
-        return center + north.Rotate((leftHand ? degrees : -degrees).Degrees()) * 8f;
-    }
-
-    public static WPos Blizzard(WPos center, WDir facing, PartyRolesConfig.Assignment role)
-    {
-        var support = role is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT or PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2;
-        var left = role is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1;
-        // Facing Kefka: supports behind him, DPS in front; screen-left is his right.
-        return center + ((support ? -facing : facing) + (left ? facing.OrthoR() : facing.OrthoL())).Normalized() * 12f;
-    }
-}
-
 sealed class WaterCrystal(BossModule module) : Components.GenericBaitProximity(module)
 {
-    private readonly List<Actor> _closest = [with(PartyState.MaxPartySize)];
+    private DateTime debuffExpire = module.WorldState.FutureTime(7d);
     private readonly Crystals? crystals = module.FindComponent<Crystals>();
+    private readonly List<Actor> _closest = [with(PartyState.MaxPartySize)];
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
+    private readonly DMUConfig dmuConfig = Service.Config.Get<DMUConfig>();
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
@@ -312,6 +358,12 @@ sealed class WaterCrystal(BossModule module) : Components.GenericBaitProximity(m
             return;
         }
 
+        var debuffPlayers = crystals.DebuffPlayers((uint)SID.DynamicFluid);
+        if (debuffPlayers.Count != 0)
+        {
+            debuffExpire = debuffPlayers[0].debuff.ExpireAt;
+        }
+
         var waterCrystal = crystals.crystals.FirstOrNull(c => c.actor.OID == (uint)OID.WaterP3);
         if (waterCrystal == null)
         {
@@ -321,10 +373,9 @@ sealed class WaterCrystal(BossModule module) : Components.GenericBaitProximity(m
         var players = DMUHelpers.ClosestPlayers(Raid.WithoutSlot(), waterCrystal.Value.actor.Position, _closest, 2);
         for (var i = 0; i < players.Count; ++i)
         {
-            CurrentBaits.Add(new(players[i], DMUShapes.Circle5));
+            CurrentBaits.Add(new(players[i], DMUShapes.Circle5, debuffExpire.AddSeconds(1.1d), damageType: AIHints.PredictedDamageType.Raidwide));
         }
 
-        var debuffPlayers = crystals.DebuffPlayers((uint)SID.DynamicFluid);
         if (debuffPlayers.Count < 2)
         {
             return;
@@ -332,7 +383,7 @@ sealed class WaterCrystal(BossModule module) : Components.GenericBaitProximity(m
 
         for (var i = 0; i < 2; ++i)
         {
-            CurrentBaits.Add(new(debuffPlayers[i].actor, DMUShapes.Donut4_10));
+            CurrentBaits.Add(new(debuffPlayers[i].actor, DMUShapes.Donut4_10, debuffExpire.AddSeconds(0.1d), damageType: AIHints.PredictedDamageType.Raidwide));
         }
     }
 
@@ -341,23 +392,134 @@ sealed class WaterCrystal(BossModule module) : Components.GenericBaitProximity(m
         hints.Add($"Element: {crystals?.nextElement}");
     }
 
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (dmuConfig.UseKorean)
+        {
+            base.AddHints(slot, actor, hints);
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.CrystalsNone || crystals == null || crystals.crystalsStored.Count != 3)
+        {
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+
+        var assignment = partyConfig[Raid.Members[slot].ContentId];
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.KefkaBinLB3)
+        {
+            hints.Add(assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2
+                ? "Bait Water crystal (spread from co-ranged)"
+                : "Stack at Wind crystal", false);
+        }
+        else if (dmuConfig.Crystals is DMUConfig.P3CrystalsStrategy.LPDU or DMUConfig.P3CrystalsStrategy.Eq0)
+        {
+            hints.Add(assignment is PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2
+                ? "Bait Water crystal"
+                : assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2
+                    ? "Wait at Fire crystal"
+                    : "Stack at Wind crystal", false);
+        }
+        else if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.SG3K)
+        {
+            hints.Add(crystals.SG3KHint(actor, (uint)SID.DynamicFluid), false);
+        }
+    }
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        base.DrawArenaForeground(pcSlot, pc);
-        if (pcSlot < 0 || pcSlot >= 8 || partyConfig.SlotsPerAssignment(Raid).Length == 0 || crystals == null || crystals.crystalsStored.Count != 3)
+        if (dmuConfig.UseKorean)
+        {
+            // GenericBaitProximity draws the player's own circle/donut outlines here.
+            base.DrawArenaForeground(pcSlot, pc);
+            crystals?.DrawKoreanCrystalSpot(pcSlot);
             return;
-        var role = partyConfig[Raid.Members[pcSlot].ContentId];
-        var wind = crystals.crystalsStored.First(c => c.actor.OID == (uint)OID.WindP3).actor.Position - Arena.Center;
-        var water = crystals.crystalsStored.First(c => c.actor.OID == (uint)OID.WaterP3).actor.Position - Arena.Center;
-        Arena.ZoneCircleOutline(KoreanP3Positions.Crystal(Arena.Center, wind, water, role), 1f, Colors.Safe, 2f);
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.CrystalsNone)
+        {
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.SG3K)
+        {
+            if (crystals?.SG3KSpot(pc, (uint)SID.DynamicFluid, (uint)OID.WaterP3) is WPos sg3kSpot)
+            {
+                Arena.ZoneCircleOutline(sg3kSpot, 1.5f, Colors.Safe, 2.0f);
+            }
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+        var assignment = partyConfig[Raid.Members[pcSlot].ContentId];
+
+        if (crystals == null || crystals.crystalsStored.Count != 3)
+        {
+            return;
+        }
+
+        var waterCrystal = crystals.StoredCrystal((uint)OID.WaterP3);
+        var fireCrystal = crystals.StoredCrystal((uint)OID.FireP3);
+        var windCrystal = crystals.StoredCrystal((uint)OID.WindP3);
+        if (waterCrystal.actor == null || fireCrystal.actor == null || windCrystal.actor == null)
+        {
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.KefkaBinLB3)
+        {
+            if (assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2)
+            {
+                var spot = crystals.KefkaBinRangedCrystalSpot(waterCrystal.actor.Position, windCrystal.actor.Position, assignment == PartyRolesConfig.Assignment.R1);
+                Arena.ZoneCircleOutline(spot, 1.5f, Colors.Safe, 2.0f);
+            }
+            else
+            {
+                Arena.ZoneCircleOutline(windCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+            }
+            return;
+        }
+
+        if (assignment == PartyRolesConfig.Assignment.H1)
+        {
+            Arena.ZoneCircleOutline(waterCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment == PartyRolesConfig.Assignment.H2)
+        {
+            Arena.ZoneCircleOutline(Module.Center + (waterCrystal.actor.Position - Module.Center).Normalized() * 3.5f, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2)
+        {
+            Arena.ZoneCircleOutline(fireCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment is PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2 or
+            PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT)
+        {
+            Arena.ZoneCircleOutline(windCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+        }
     }
 }
 
 sealed class FireCrystal(BossModule module) : Components.GenericBaitProximity(module)
 {
-    private readonly List<Actor> _closest = [with(PartyState.MaxPartySize)];
+    private DateTime debuffExpire = module.WorldState.FutureTime(7d);
     private readonly Crystals? crystals = module.FindComponent<Crystals>();
+    private readonly List<Actor> _closest = [with(PartyState.MaxPartySize)];
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
+    private readonly DMUConfig dmuConfig = Service.Config.Get<DMUConfig>();
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
@@ -386,6 +548,12 @@ sealed class FireCrystal(BossModule module) : Components.GenericBaitProximity(mo
             return;
         }
 
+        var debuffPlayers = crystals.DebuffPlayers((uint)SID.Entropy);
+        if (debuffPlayers.Count != 0)
+        {
+            debuffExpire = debuffPlayers[0].debuff.ExpireAt;
+        }
+
         var fireCrystal = crystals.crystals.FirstOrNull(c => c.actor.OID == (uint)OID.FireP3);
         if (fireCrystal == null)
         {
@@ -395,10 +563,9 @@ sealed class FireCrystal(BossModule module) : Components.GenericBaitProximity(mo
         var players = DMUHelpers.ClosestPlayers(Raid.WithoutSlot(), fireCrystal.Value.actor.Position, _closest, 2);
         for (var i = 0; i < players.Count; ++i)
         {
-            CurrentBaits.Add(new(players[i], DMUShapes.Donut4_10));
+            CurrentBaits.Add(new(players[i], DMUShapes.Donut4_10, debuffExpire.AddSeconds(1.1d), damageType: AIHints.PredictedDamageType.Raidwide));
         }
 
-        var debuffPlayers = crystals.DebuffPlayers((uint)SID.Entropy);
         if (debuffPlayers.Count < 2)
         {
             return;
@@ -406,7 +573,7 @@ sealed class FireCrystal(BossModule module) : Components.GenericBaitProximity(mo
 
         for (var i = 0; i < 2; ++i)
         {
-            CurrentBaits.Add(new(debuffPlayers[i].actor, DMUShapes.Circle5));
+            CurrentBaits.Add(new(debuffPlayers[i].actor, DMUShapes.Circle5, debuffExpire.AddSeconds(0.1d), damageType: AIHints.PredictedDamageType.Raidwide));
         }
     }
 
@@ -415,15 +582,144 @@ sealed class FireCrystal(BossModule module) : Components.GenericBaitProximity(mo
         hints.Add($"Element: {crystals?.nextElement}");
     }
 
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (dmuConfig.UseKorean)
+        {
+            base.AddHints(slot, actor, hints);
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.CrystalsNone || crystals == null || crystals.crystalsStored.Count != 3)
+        {
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+
+        var assignment = partyConfig[Raid.Members[slot].ContentId];
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.KefkaBinLB3)
+        {
+            if (assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2)
+            {
+                hints.Add("Bait Fire crystal (spread from co-ranged)", false);
+            }
+            else if (crystals.HasDebuff(actor, (uint)SID.Entropy))
+            {
+                hints.Add("Entropy: Spread ~6y from Wind stack!");
+            }
+            else
+            {
+                hints.Add("Stack at Wind crystal", false);
+            }
+        }
+        else if (dmuConfig.Crystals is DMUConfig.P3CrystalsStrategy.LPDU or DMUConfig.P3CrystalsStrategy.Eq0)
+        {
+            hints.Add(assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2
+                ? "Bait Fire crystal"
+                : assignment is PartyRolesConfig.Assignment.H1 or PartyRolesConfig.Assignment.H2
+                    ? "Wait at Water crystal"
+                    : "Spread near Wind crystal", false);
+        }
+        else if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.SG3K)
+        {
+            hints.Add(crystals.SG3KHint(actor, (uint)SID.Entropy), false);
+        }
+    }
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        base.DrawArenaForeground(pcSlot, pc);
-        if (pcSlot < 0 || pcSlot >= 8 || partyConfig.SlotsPerAssignment(Raid).Length == 0 || crystals == null || crystals.crystalsStored.Count != 3)
+        if (dmuConfig.UseKorean)
+        {
+            // GenericBaitProximity draws the player's own circle/donut outlines here.
+            base.DrawArenaForeground(pcSlot, pc);
+            crystals?.DrawKoreanCrystalSpot(pcSlot);
             return;
-        var role = partyConfig[Raid.Members[pcSlot].ContentId];
-        var wind = crystals.crystalsStored.First(c => c.actor.OID == (uint)OID.WindP3).actor.Position - Arena.Center;
-        var water = crystals.crystalsStored.First(c => c.actor.OID == (uint)OID.WaterP3).actor.Position - Arena.Center;
-        Arena.ZoneCircleOutline(KoreanP3Positions.Crystal(Arena.Center, wind, water, role), 1f, Colors.Safe, 2f);
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.CrystalsNone)
+        {
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.SG3K)
+        {
+            if (crystals?.SG3KSpot(pc, (uint)SID.Entropy, (uint)OID.FireP3) is WPos sg3kSpot)
+            {
+                Arena.ZoneCircleOutline(sg3kSpot, 1.5f, Colors.Safe, 2.0f);
+            }
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+        var assignment = partyConfig[Raid.Members[pcSlot].ContentId];
+
+        if (crystals == null || crystals.crystalsStored.Count != 3)
+        {
+            return;
+        }
+
+        var waterCrystal = crystals.StoredCrystal((uint)OID.WaterP3);
+        var fireCrystal = crystals.StoredCrystal((uint)OID.FireP3);
+        var windCrystal = crystals.StoredCrystal((uint)OID.WindP3);
+        if (waterCrystal.actor == null || fireCrystal.actor == null || windCrystal.actor == null)
+        {
+            return;
+        }
+
+        if (dmuConfig.Crystals == DMUConfig.P3CrystalsStrategy.KefkaBinLB3)
+        {
+            if (assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2)
+            {
+                var spot = crystals.KefkaBinRangedCrystalSpot(fireCrystal.actor.Position, windCrystal.actor.Position, assignment == PartyRolesConfig.Assignment.R1);
+                Arena.ZoneCircleOutline(spot, 1.5f, Colors.Safe, 2.0f);
+                return;
+            }
+
+            if (crystals.HasDebuff(pc, (uint)SID.Entropy))
+            {
+                var toCenter = (Module.Center - windCrystal.actor.Position).Normalized();
+                var offset = pc.Class.IsSupport() ? toCenter.OrthoR() * 6.5f : toCenter.OrthoL() * 6.5f;
+                Arena.ZoneCircleOutline(crystals.ClampToArena(windCrystal.actor.Position + offset), 1.5f, Colors.Safe, 2.0f);
+                return;
+            }
+
+            Arena.ZoneCircleOutline(windCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+            return;
+        }
+
+        if (assignment == PartyRolesConfig.Assignment.H1)
+        {
+            Arena.ZoneCircleOutline(waterCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment == PartyRolesConfig.Assignment.H2)
+        {
+            Arena.ZoneCircleOutline(Module.Center + (waterCrystal.actor.Position - Module.Center).Normalized() * 3.5f, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment is PartyRolesConfig.Assignment.R1 or PartyRolesConfig.Assignment.R2)
+        {
+            Arena.ZoneCircleOutline(fireCrystal.actor.Position, 1.5f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment is PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2)
+        {
+            Arena.ZoneCircleOutline(windCrystal.actor.Position + (windCrystal.actor.Position - Module.Center).Normalized().OrthoL() * 2.5f, 1.0f, Colors.Safe, 2.0f);
+        }
+
+        if (assignment is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT)
+        {
+            Arena.ZoneCircleOutline(windCrystal.actor.Position + (windCrystal.actor.Position - Module.Center).Normalized().OrthoR() * 2.5f, 1.0f, Colors.Safe, 2.0f);
+        }
     }
 }
 
@@ -433,20 +729,23 @@ sealed class LongitudinalLatitudinalImplosion(BossModule module) : Components.Ge
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
+        var first = Module.CastFinishAt(spell, 0.7d);
+        var second = Module.CastFinishAt(spell, 2.75d);
+
         if (spell.Action.ID == (uint)AID.LongitudinalImplosion)
         {
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 180.Degrees(), Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 90.Degrees(), Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation - 90.Degrees(), Module.CastFinishAt(spell)));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation, first));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 180.Degrees(), first));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 90.Degrees(), second));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation - 90.Degrees(), second));
         }
 
         if (spell.Action.ID == (uint)AID.LatitudinalImplosion)
         {
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 90.Degrees(), Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation - 90.Degrees(), Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell)));
-            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 180.Degrees(), Module.CastFinishAt(spell)));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 90.Degrees(), first));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation - 90.Degrees(), first));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation, second));
+            aoes.Add(new(new AOEShapeCone(40, 45.Degrees()), spell.LocXZ, spell.Rotation + 180.Degrees(), second));
         }
     }
 
@@ -468,15 +767,17 @@ sealed class LongitudinalLatitudinalImplosion(BossModule module) : Components.Ge
     }
 }
 
-sealed class ThunderIIITB(BossModule module) : Components.BaitAwayCast(module, (uint)AID.ThunderIIITBCast, new AOEShapeCircle(5.0f), true)
+sealed class ThunderIIITB(BossModule module) : Components.BaitAwayCast(module, (uint)AID.ThunderIIITBCast, new AOEShapeCircle(5.0f), true, tankbuster: true, damageType: AIHints.PredictedDamageType.Tankbuster)
 {
     private Actor? boss = null;
+    private DateTime activation;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.ThunderIIITBCast)
         {
             boss = caster;
+            activation = Module.CastFinishAt(spell, 0.1d);
         }
     }
 
@@ -485,6 +786,7 @@ sealed class ThunderIIITB(BossModule module) : Components.BaitAwayCast(module, (
         if (spell.Action.ID == (uint)AID.ThunderIIITB)
         {
             NumCasts++;
+            activation = WorldState.FutureTime(3.05d);
             if (NumCasts == 2)
             {
                 boss = null;
@@ -518,7 +820,7 @@ sealed class ThunderIIITB(BossModule module) : Components.BaitAwayCast(module, (
             return;
         }
 
-        CurrentBaits.Add(new(boss, player, DMUShapes.Circle5));
+        CurrentBaits.Add(new(boss, player, DMUShapes.Circle5, activation));
     }
 }
 
@@ -527,12 +829,20 @@ sealed class UmbraSmash(BossModule module) : Components.GenericBaitProximity(mod
     private readonly Crystals? crystals = module.FindComponent<Crystals>();
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
     private bool castStarted = false;
+    private DateTime activation = module.WorldState.FutureTime(14.4d);
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.UmbraSmash)
         {
             castStarted = true;
+            activation = Module.CastFinishAt(spell);
+            var baits = CollectionsMarshal.AsSpan(CurrentBaits);
+            var len = baits.Length;
+            for (var i = 0; i < len; ++i)
+            {
+                baits[i].Activation = activation;
+            }
         }
     }
 
@@ -583,7 +893,7 @@ sealed class UmbraSmash(BossModule module) : Components.GenericBaitProximity(mod
             return;
         }
 
-        CurrentBaits.Add(new(player, DMUShapes.Circle15));
+        CurrentBaits.Add(new(player, DMUShapes.Circle15, activation));
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -638,15 +948,38 @@ sealed class UmbraSmash(BossModule module) : Components.GenericBaitProximity(mod
     }
 }
 
-sealed class UltimaBlaster(BossModule module) : Components.RaidwideInstant(module, (uint)AID.UltimaBlaster);
+sealed class UltimaBlaster(BossModule module) : Components.RaidwideInstant(module, (uint)AID.UltimaBlaster)
+{
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.UmbraSmash)
+        {
+            Activation = WorldState.FutureTime(0.7d);
+        }
+    }
 
-sealed class UltimaBlasterLimitCut(BossModule module) : Components.GenericBaitAway(module)
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == WatchedAction)
+        {
+            ++NumCasts;
+            Activation = NumCasts < 8 ? WorldState.FutureTime(2.03d) : default;
+        }
+    }
+}
+
+sealed class UltimaBlasterLimitCut(BossModule module) : Components.GenericBaitAway(module, damageType: AIHints.PredictedDamageType.Raidwide)
 {
     private WPos startPosition;
     private Angle angleRotate;
     private readonly int[] orbNumbers = Utils.MakeArray(8, -1);
     private readonly DateTime[] orbActivations = new DateTime[8];
     private bool baitsBuilt;
+
+    public override void Update()
+    {
+        EnableHints = CurrentBaits.Count != 0 && CurrentBaits[0].Activation < WorldState.FutureTime(6d);
+    }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
@@ -761,6 +1094,7 @@ sealed class UltimaBlasterLimitCut(BossModule module) : Components.GenericBaitAw
 sealed class HeadTailWind(BossModule module) : Components.GenericKnockback(module)
 {
     public uint[] Direction = new uint[8];
+    public DateTime Expire;
     private (WPos Origin, DateTime Activation, bool EventHappened) wave;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -794,6 +1128,7 @@ sealed class HeadTailWind(BossModule module) : Components.GenericKnockback(modul
             var slot = Raid.FindSlot(actor.InstanceID);
             if (slot >= 0)
             {
+                Expire = status.ExpireAt;
                 Direction[slot] = direction;
             }
         }
@@ -899,6 +1234,46 @@ sealed class Cyclone(BossModule module) : Components.GenericStackSpread(module)
     private readonly HeadTailWind? windDebuffs = module.FindComponent<HeadTailWind>();
     public int NumCasts = 0;
 
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (Stacks.Count != 0)
+        {
+            hints.Add(StackHint, windDebuffs?.NumCasts > 0 && !DMUHelpers.AllWithin(Raid.WithoutSlot(), actor.Position, 6.0f));
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (Stacks.Count == 0)
+        {
+            return;
+        }
+
+        var activation = Stacks[0].Activation;
+        hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), activation, AIHints.PredictedDamageType.Shared);
+
+        if (windDebuffs?.NumCasts > 0)
+        {
+            WDir sum = default;
+            var others = 0;
+            var party = Raid.WithoutSlot();
+            var len = party.Length;
+            for (var i = 0; i < len; ++i)
+            {
+                if (party[i] != actor)
+                {
+                    sum += party[i].Position - Arena.Center;
+                    ++others;
+                }
+            }
+
+            if (others != 0)
+            {
+                hints.AddForbiddenZone(new SDInvertedCircle(Arena.Center + sum / others, 3.0f), activation);
+            }
+        }
+    }
+
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.Cyclone)
@@ -909,6 +1284,11 @@ sealed class Cyclone(BossModule module) : Components.GenericStackSpread(module)
 
     public override void Update()
     {
+        if (windDebuffs?.NumCasts > 0 && NumCasts == 0 && Stacks.Count != 0)
+        {
+            return;
+        }
+
         Stacks.Clear();
 
         if (windDebuffs == null)
@@ -921,7 +1301,9 @@ sealed class Cyclone(BossModule module) : Components.GenericStackSpread(module)
         {
             var (slot, player) = party[i];
             if (windDebuffs.Direction[slot] is (uint)SID.Headwind or (uint)SID.Tailwind)
-                Stacks.Add(new(player, 6.0f));
+            {
+                Stacks.Add(new(player, 6.0f, activation: windDebuffs.Expire.AddSeconds(0.45d)));
+            }
         }
     }
 }
@@ -973,18 +1355,18 @@ sealed class SlapHappy(BossModule module) : Components.GenericAOEs(module)
         }
         if (spell.Action.ID == (uint)AID.SlapHappyRightHand)
         {
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f + (spell.Rotation.ToDirection().OrthoR() * 10.0f).OrthoR()));
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f));
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f + (spell.Rotation.ToDirection().OrthoR() * 10.0f).OrthoL()));
-            aoes.Add(new(new AOEShapeCircle(6.0f), Arena.Center));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f + (spell.Rotation.ToDirection().OrthoR() * 10.0f).OrthoR(), default, Module.CastFinishAt(spell, 0.75d)));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f, default, Module.CastFinishAt(spell, 1.35d)));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoR() * 10.0f + (spell.Rotation.ToDirection().OrthoR() * 10.0f).OrthoL(), default, Module.CastFinishAt(spell, 2.1d)));
+            aoes.Add(new(new AOEShapeCircle(6.0f), Arena.Center, default, Module.CastFinishAt(spell, 3.4d)));
         }
 
         if (spell.Action.ID == (uint)AID.SlapHappyLeftHand)
         {
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f + (spell.Rotation.ToDirection().OrthoL() * 10.0f).OrthoL()));
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f));
-            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f + (spell.Rotation.ToDirection().OrthoL() * 10.0f).OrthoR()));
-            aoes.Add(new(new AOEShapeCircle(6.0f), Arena.Center));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f + (spell.Rotation.ToDirection().OrthoL() * 10.0f).OrthoL(), default, Module.CastFinishAt(spell, 0.75d)));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f, default, Module.CastFinishAt(spell, 1.35d)));
+            aoes.Add(new(new AOEShapeCircle(13.0f), Arena.Center + spell.Rotation.ToDirection().OrthoL() * 10.0f + (spell.Rotation.ToDirection().OrthoL() * 10.0f).OrthoR(), default, Module.CastFinishAt(spell, 2.1d)));
+            aoes.Add(new(new AOEShapeCircle(6.0f), Arena.Center, default, Module.CastFinishAt(spell, 3.4d)));
         }
     }
 
@@ -1006,7 +1388,7 @@ sealed class SlapHappy(BossModule module) : Components.GenericAOEs(module)
     }
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        if (NumCasts < 4 && facing is { } direction)
+        if (Service.Config.Get<DMUConfig>().UseKorean && NumCasts < 4 && facing is { } direction)
             Arena.ZoneCircleOutline(KoreanP3Positions.Slap(Arena.Center, direction, leftHand, pc.Role), 1f, Colors.Safe, 2f);
     }
 }
@@ -1018,6 +1400,8 @@ sealed class SlapHappyBaits(BossModule module) : Components.GenericBaitStack(mod
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
+        var activation = Module.CastFinishAt(spell, 3.45d);
+
         if (spell.Action.ID == (uint)AID.SlapHappyLeftHand)
         {
             isRoleStack = true;
@@ -1065,7 +1449,7 @@ sealed class SlapHappyBaits(BossModule module) : Components.GenericBaitStack(mod
                 {
                     if (!addedTank)
                     {
-                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), forbidden: ~allowedTanks));
+                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), activation, ~allowedTanks));
                         addedTank = true;
                     }
                 }
@@ -1074,7 +1458,7 @@ sealed class SlapHappyBaits(BossModule module) : Components.GenericBaitStack(mod
                 {
                     if (!addedHealer)
                     {
-                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), forbidden: ~allowedHealers));
+                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), activation, ~allowedHealers));
                         addedHealer = true;
                     }
                 }
@@ -1083,7 +1467,7 @@ sealed class SlapHappyBaits(BossModule module) : Components.GenericBaitStack(mod
                 {
                     if (!addedDD)
                     {
-                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), forbidden: ~allowedDDs));
+                        CurrentBaits.Add(new(caster, p, new AOEShapeCone(100, 22.5f.Degrees()), activation, ~allowedDDs));
                         addedDD = true;
                     }
                 }
@@ -1094,13 +1478,13 @@ sealed class SlapHappyBaits(BossModule module) : Components.GenericBaitStack(mod
         {
             isPartyStack = true;
             isRoleStack = false;
-            var target = WorldState.Actors.Find(caster.TargetID) ?? Raid.WithoutSlot().FirstOrDefault();
+            var target = WorldState.Actors.Find(caster.TargetID) ?? (Raid.WithoutSlot() is [var first, ..] ? first : null);
             if (target == null)
             {
                 return;
             }
 
-            CurrentBaits.Add(new(caster, target, new AOEShapeCone(100, 30.0f.Degrees())));
+            CurrentBaits.Add(new(caster, target, new AOEShapeCone(100, 30.0f.Degrees()), activation));
         }
     }
 
@@ -1155,7 +1539,7 @@ sealed class LookUponMeAndDespairAOE(BossModule module) : Components.SimpleAOEs(
     {
         base.DrawArenaForeground(pcSlot, pc);
         // Only the final middle cleave (between tether sets 9 and 10).
-        if (NumCasts == 0 && Module.FindComponent<BlackHole>()?.NumCasts == 23 && facing is { } direction)
+        if (Service.Config.Get<DMUConfig>().UseKorean && NumCasts == 0 && Module.FindComponent<BlackHole>()?.NumCasts == 23 && facing is { } direction)
             Arena.ZoneCircleOutline(Arena.Center + direction.OrthoR() * 10f, 1f, Colors.Safe, 2f);
     }
 }
@@ -1163,6 +1547,37 @@ sealed class LookUponMeAndDespairAOE(BossModule module) : Components.SimpleAOEs(
 sealed class WhiteHole(BossModule module) : Components.RaidwideCast(module, (uint)AID.WhiteHole);
 
 sealed class EarthquakeRaidwide(BossModule module) : Components.RaidwideCast(module, (uint)AID.EarthquakeRaidwide);
+
+sealed class P3EarthquakeInstant(BossModule module) : Components.RaidwideInstant(module, (uint)AID.EarthquakeInstant)
+{
+    private BlackHole? blackHole;
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID == (uint)AID.EarthquakeCast)
+        {
+            Activation = WorldState.FutureTime(6.8d);
+        }
+        else if (spell.Action.ID == (uint)AID.Nothingness && blackHole?.NumCasts >= 3)
+        {
+            Activation = WorldState.FutureTime(1.55d);
+        }
+        else if (spell.Action.ID == WatchedAction)
+        {
+            ++NumCasts;
+            Activation = NumCasts == 1 ? WorldState.FutureTime(4.5d) : default;
+        }
+    }
+
+    public override void Update()
+    {
+        blackHole ??= Module.FindComponent<BlackHole>();
+        if (Activation == default && blackHole != null && blackHole.NumCasts >= 3 && blackHole.NextSet > WorldState.CurrentTime)
+        {
+            Activation = blackHole.NextSet.AddSeconds(1.55d);
+        }
+    }
+}
 
 sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module)
 {
@@ -1175,7 +1590,10 @@ sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module
     protected override ReadOnlySpan<Actor> ForbiddenTargets(int slot, Actor actor)
     {
         if (slot < 0 || slot >= _sides.Length)
+        {
             return [];
+        }
+
         var otherBoss = _sides[slot] switch
         {
             Side.Epic => _fatedBoss,
@@ -1183,7 +1601,10 @@ sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module
             _ => null
         };
         if (otherBoss == null)
+        {
             return [];
+        }
+
         _forbidden[0] = otherBoss;
         return _forbidden;
     }
@@ -1196,7 +1617,10 @@ sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module
             case (uint)SID.FatedHero:
                 var slot = Raid.FindSlot(actor.InstanceID);
                 if (slot >= 0)
+                {
                     _sides[slot] = status.ID == (uint)SID.EpicHero ? Side.Epic : Side.Fated;
+                }
+
                 break;
             case (uint)SID.EpicVillain:
                 _epicBoss = actor;
@@ -1215,7 +1639,10 @@ sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module
             case (uint)SID.FatedHero:
                 var slot = Raid.FindSlot(actor.InstanceID);
                 if (slot >= 0)
+                {
                     _sides[slot] = Side.None;
+                }
+
                 break;
             case (uint)SID.EpicVillain:
                 _epicBoss = null;
@@ -1227,173 +1654,125 @@ sealed class P3Firewall(BossModule module) : Components.GenericInvincible(module
     }
 }
 
-sealed class KoreanP3BlackHoleAssignments
-{
-    public readonly int[] Order = new int[8];
-    public readonly int[] Hits = new int[8]; // 0, 1, 2, or 3 (completed)
-    public readonly bool[] HadCrust = new bool[8];
-    public static int Round(int casts) => casts switch
-    {
-        0 => 0, 1 => 1, 3 => 2, 6 => 3, 9 => 4,
-        12 => 5, 15 => 6, 18 => 7, 21 => 8, 23 => 9, _ => -1
-    };
-
-    // Sorted progress for First/Second/Third in Line before each set.
-    // This also prevents assignments from using half-applied status updates.
-    private static readonly int[][] Expected =
-    [
-        [0,0,0, 0,0,0, 0,0],
-        [0,0,1, 0,0,0, 0,0],
-        [0,1,2, 0,0,0, 0,0],
-        [1,2,3, 0,0,0, 0,0],
-        [2,3,3, 0,0,1, 0,0],
-        [3,3,3, 0,1,2, 0,0],
-        [3,3,3, 1,2,3, 0,0],
-        [3,3,3, 2,3,3, 0,1],
-        [3,3,3, 3,3,3, 1,2],
-        [3,3,3, 3,3,3, 2,3]
-    ];
-    private static readonly (int Order, int Hits)[][] Plans =
-    [
-        [(1,0)],
-        [(1,0),(1,0)], // The same attack-1 player takes BOTH lines.
-        [(1,2),(1,1),(1,0)],
-        [(2,0),(1,2),(1,1)],
-        [(2,1),(2,0),(1,2)],
-        [(2,2),(2,1),(2,0)],
-        [(3,0),(2,2),(2,1)],
-        [(3,1),(3,0),(2,2)],
-        [(3,1),(3,2)], // Clockwise hole: stop-2; counterclockwise hole: stop-1.
-        [(3,2)]
-    ];
-
-    public int[] Candidates(int casts)
-    {
-        var round = Round(casts);
-        if (round < 0)
-            return [];
-        var progress = new List<int>(8);
-        for (var group = 1; group <= 3; ++group)
-        {
-            var groupHits = Enumerable.Range(0, 8).Where(i => Order[i] == group).Select(i => Hits[i]).Order().ToArray();
-            if (groupHits.Length != (group == 3 ? 2 : 3))
-                return [];
-            progress.AddRange(groupHits);
-        }
-        if (!progress.SequenceEqual(Expected[round]))
-            return [];
-        return Plans[round].Select(p => Enumerable.Range(0, 8)
-            .Where(i => Order[i] == p.Order && Hits[i] == p.Hits)
-            .Aggregate(0, (mask, i) => mask | (1 << i))).ToArray();
-    }
-}
-
 sealed class BlackHoleActors(BossModule module) : Components.Voidzone(module, 2.0f, enemies => enemies.Enemies((uint)OID.BlackHole));
 
-sealed class BlackHole(BossModule module) : Components.BaitAwayTethers(module, new AOEShapeRect(125.0f, 3.0f), (uint)TetherID.BlackHoleTether)
+sealed partial class BlackHole(BossModule module) : Components.BaitAwayTethers(module, new AOEShapeRect(125.0f, 3.0f), (uint)TetherID.BlackHoleTether, activationDelay: 6.7d)
 {
     private readonly List<(Actor blackHole, ulong target)> Tethers = [];
+    public DateTime NextSet => activation;
     private readonly KefkaMax? kefkaMax = module.FindComponent<KefkaMax>();
-    private readonly KoreanP3BlackHoleAssignments assignments = new();
-    private readonly Dictionary<ulong, int> candidatesBySource = [];
-    private readonly HashSet<ulong> firedSources = [];
-    private int preparedAt = -1;
+    private readonly DMUConfig dmuConfig = Service.Config.Get<DMUConfig>();
+
+    private enum Roles { NONE, DPS, SUPPORT, ACCRETION }
+    private readonly (Roles role, int order)[] orderedRoles = Utils.MakeArray(8, (Roles.NONE, 0));
+    private (Roles role, int order)[] currentSet = [];
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (!dmuConfig.UseKorean && spell.Action.ID == (uint)AID.BlackHole)
+        {
+            CurrentSetSolver();
+        }
+    }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         base.OnTethered(source, tether);
+
         if (tether.ID == (uint)TetherID.BlackHoleTether)
         {
             Tethers.RemoveAll(t => t.blackHole.InstanceID == source.InstanceID);
             Tethers.Add((source, tether.Target));
-            firedSources.Remove(source.InstanceID);
+            if (dmuConfig.UseKorean)
+                firedSources.Remove(source.InstanceID);
+            else
+                SortTethersCW();
         }
     }
 
     public override void OnUntethered(Actor source, in ActorTetherInfo tether)
     {
         base.OnUntethered(source, tether);
+
         if (tether.ID == (uint)TetherID.BlackHoleTether)
+        {
             Tethers.RemoveAll(t => t.blackHole.InstanceID == source.InstanceID);
+        }
     }
 
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
-        var slot = Raid.FindSlot(actor.InstanceID);
-        if (slot < 0 || slot >= 8)
-            return;
-        switch (status.ID)
+        if (dmuConfig.UseKorean)
         {
-            case (uint)SID.FirstInLine: assignments.Order[slot] = 1; break;
-            case (uint)SID.SecondInLine: assignments.Order[slot] = 2; break;
-            case (uint)SID.ThirdInLine: assignments.Order[slot] = 3; break;
-            case (uint)SID.PrimordialCrust: assignments.HadCrust[slot] = true; break;
-            case (uint)SID._Gen_Unbecoming:
-                assignments.Hits[slot] = Math.Max(assignments.Hits[slot], 1);
-                break;
-            case (uint)SID._Gen_MeanestExistence:
-                assignments.Hits[slot] = Math.Max(assignments.Hits[slot], 2);
-                break;
+            RecordKoreanStatus(actor, ref status);
+            return;
         }
-    }
 
-    public override void OnStatusLose(Actor actor, ref ActorStatus status)
-    {
-        var slot = Raid.FindSlot(actor.InstanceID);
-        if (slot >= 0 && slot < 8 && status.ID == (uint)SID.PrimordialCrust && assignments.HadCrust[slot])
-            assignments.Hits[slot] = 3;
+        var order = status.ID switch
+        {
+            (uint)SID.FirstInLine => 1,
+            (uint)SID.SecondInLine => 2,
+            (uint)SID.ThirdInLine => 3,
+            _ => 0
+        };
+
+        if (order != 0)
+        {
+            var slot = Raid.FindSlot(actor.InstanceID);
+            if (slot >= 0)
+            {
+                orderedRoles[slot].order = order;
+                if (orderedRoles[slot].role == Roles.NONE)
+                {
+                    orderedRoles[slot].role = actor.Class.IsSupport() ? Roles.SUPPORT : Roles.DPS;
+                }
+            }
+        }
+
+        if (status.ID == (uint)SID.Accretion)
+        {
+            var slot = Raid.FindSlot(actor.InstanceID);
+            if (slot >= 0)
+            {
+                orderedRoles[slot].role = Roles.ACCRETION;
+            }
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.Nothingness)
         {
-            ++NumCasts; // Preserve DMUStates' count of individual line attacks.
-            firedSources.Add(caster.InstanceID);
-            candidatesBySource.Clear();
-            preparedAt = -1;
-        }
-    }
+            NumCasts++;
+            if (dmuConfig.UseKorean)
+            {
+                firedSources.Add(caster.InstanceID);
+                candidatesBySource.Clear();
+                preparedAt = -1;
+            }
+            else
+                CurrentSetSolver();
 
-    private void PrepareAssignments()
-    {
-        if (preparedAt == NumCasts || kefkaMax?.boss == null)
-            return;
-        var candidates = assignments.Candidates(NumCasts);
-        var pending = Tethers.Where(t => !firedSources.Contains(t.blackHole.InstanceID)).ToList();
-        if (candidates.Length == 0 || pending.Count != candidates.Length)
-            return;
-        var boss = kefkaMax.boss;
-        var north = boss.Position - boss.Rotation.ToDirection() * 20f - Arena.Center;
-        if (north.LengthSq() < 0.01f)
-            return;
-        var start = MathF.Atan2(north.X, -north.Z) - 5f * MathF.PI / 180f;
-        float ClockwiseAngle(Actor hole)
-        {
-            var delta = hole.Position - Arena.Center;
-            var angle = MathF.Atan2(delta.X, -delta.Z) - start;
-            return (angle % (2f * MathF.PI) + 2f * MathF.PI) % (2f * MathF.PI);
+            activation = NumCasts switch
+            {
+                1 or 23 => WorldState.FutureTime(7.05d),
+                6 or 9 or 15 or 18 => WorldState.FutureTime(5.1d),
+                3 or 12 or 21 => default,
+                _ => activation
+            };
+            var baits = CollectionsMarshal.AsSpan(CurrentBaits);
+            var len = baits.Length;
+            for (var i = 0; i < len; ++i)
+            {
+                baits[i].Activation = activation;
+            }
         }
-        pending.Sort((a, b) => ClockwiseAngle(a.blackHole).CompareTo(ClockwiseAngle(b.blackHole)));
-        candidatesBySource.Clear();
-        for (var i = 0; i < pending.Count; ++i)
-            candidatesBySource[pending[i].blackHole.InstanceID] = candidates[i];
-        preparedAt = NumCasts; // Keep source identity stable through tether transfers.
-    }
-
-    public override void AddHints(int slot, Actor actor, TextHints hints)
-    {
-        base.AddHints(slot, actor, hints);
-        if (slot < 0 || slot >= 8 || assignments.Hits[slot] == 3)
-            return;
-        PrepareAssignments();
-        if (candidatesBySource.Values.Any(mask => (mask & (1 << slot)) != 0 && System.Numerics.BitOperations.PopCount((uint)mask) > 1))
-            hints.Add("줄 후보: 머리징 순서에 맞는 사람이 처리", false);
     }
 
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor)
     {
-        foreach (var bait in ActiveBaitsOn(pc))
+        var baits = ActiveBaitsOn(pc);
+        foreach (var bait in baits)
         {
             var currentBait = bait;
             if (IsClippedBy(player, ref currentBait))
@@ -1402,25 +1781,182 @@ sealed class BlackHole(BossModule module) : Components.BaitAwayTethers(module, n
                 return PlayerPriority.Danger;
             }
         }
+
         return base.CalcPriority(pcSlot, pc, playerSlot, player, ref customColor);
+    }
+
+    private void CurrentSetSolver()
+    {
+        if (dmuConfig.BlackHole == DMUConfig.P3BlackHoleStrategy.BlackHoleNone)
+        {
+            currentSet = [];
+            return;
+        }
+
+        var firstRole = dmuConfig.BlackHole == DMUConfig.P3BlackHoleStrategy.SDA ? Roles.SUPPORT : Roles.DPS;
+        var secondRole = dmuConfig.BlackHole == DMUConfig.P3BlackHoleStrategy.SDA ? Roles.DPS : Roles.SUPPORT;
+
+        if (dmuConfig.BlackHole == DMUConfig.P3BlackHoleStrategy.DSADouble && NumCasts is 0 or 1 or 21 or 23)
+        {
+            currentSet = NumCasts switch
+            {
+                0 => [new(Roles.SUPPORT, 1)],
+                1 => [new(Roles.DPS, 1), new(Roles.DPS, 1)],
+                21 => [new(Roles.SUPPORT, 3), new(Roles.SUPPORT, 3)],
+                _ => [new(Roles.DPS, 3)]
+            };
+            return;
+        }
+
+        currentSet = NumCasts switch
+        {
+            0 => [new(firstRole, 1)], // Set 1-1
+            1 => [new(firstRole, 1), new(secondRole, 1)], // Set 1-2
+            3 => [new(firstRole, 1), new(secondRole, 1), new(Roles.ACCRETION, 1)], // Set 2-1
+            6 => [new(firstRole, 2), new(secondRole, 1), new(Roles.ACCRETION, 1)], // Set 2-2
+            9 => [new(firstRole, 2), new(secondRole, 2), new(Roles.ACCRETION, 1)], // Set 2-3
+            12 => [new(firstRole, 2), new(secondRole, 2), new(Roles.ACCRETION, 2)], // Set 3-1
+            15 => [new(firstRole, 3), new(secondRole, 2), new(Roles.ACCRETION, 2)], // Set 3-2
+            18 => [new(firstRole, 3), new(secondRole, 3), new(Roles.ACCRETION, 2)], // Set 3-3
+            21 => [new(firstRole, 3), new(secondRole, 3)], // Set 4-1
+            23 => [new(secondRole, 3)], // Set 4-2
+            _ => []
+        };
+    }
+
+    private int AssignedTetherIndex(int slot, int start = 0)
+    {
+        var count = Math.Min(Tethers.Count, currentSet.Length);
+        for (var i = start; i < count; ++i)
+        {
+            if (orderedRoles[slot].role == currentSet[i].role && orderedRoles[slot].order == currentSet[i].order)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        base.AddHints(slot, actor, hints);
+        if (dmuConfig.UseKorean)
+        {
+            AddKoreanHints(slot, hints);
+            return;
+        }
+
+        if (dmuConfig.BlackHole == DMUConfig.P3BlackHoleStrategy.BlackHoleNone || currentSet.Length == 0 || Tethers.Count == 0)
+        {
+            return;
+        }
+
+        var assignedIdx = AssignedTetherIndex(slot);
+        var holdingAny = false;
+        for (var i = 0; i < Tethers.Count; ++i)
+        {
+            if (Tethers[i].target == actor.InstanceID)
+            {
+                holdingAny = true;
+                break;
+            }
+        }
+
+        if (assignedIdx >= 0)
+        {
+            var secondIdx = AssignedTetherIndex(slot, assignedIdx + 1);
+            var holdingMine = Tethers[assignedIdx].target == actor.InstanceID && (secondIdx < 0 || Tethers[secondIdx].target == actor.InstanceID);
+            var label = secondIdx >= 0 ? $"tethers #{assignedIdx + 1} + #{secondIdx + 1}" : $"tether #{assignedIdx + 1}";
+            hints.Add(holdingMine
+                ? $"HOLD {label}, aim {dmuConfig.BlackHoleAim}!"
+                : $"TAKE {label}!", !holdingMine);
+        }
+        else if (holdingAny)
+        {
+            hints.Add("PASS tether -> go Mid!");
+        }
+        else
+        {
+            hints.Add("Stay Mid (Idle)", false);
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        DrawTethers = false;
-        base.DrawArenaForeground(pcSlot, pc);
-        if (pcSlot < 0 || pcSlot >= 8)
-            return;
-        PrepareAssignments();
-        foreach (var (hole, targetID) in Tethers)
+        if (dmuConfig.UseKorean)
         {
+            DrawKoreanTethers(pcSlot, pc);
+            return;
+        }
+
+        base.DrawArenaForeground(pcSlot, pc);
+
+        for (var i = 0; i < Tethers.Count; ++i)
+        {
+            var (blackHoleActor, targetID) = Tethers[i];
             var target = WorldState.Actors.Find(targetID);
-            if (target == null || firedSources.Contains(hole.InstanceID))
+            if (target == null)
+            {
                 continue;
-            var color = Colors.Danger;
-            if (assignments.Hits[pcSlot] != 3 && candidatesBySource.TryGetValue(hole.InstanceID, out var mask) && (mask & (1 << pcSlot)) != 0)
-                color = System.Numerics.BitOperations.PopCount((uint)mask) == 1 ? Colors.Safe : Colors.Object;
-            Arena.AddLine(hole.Position, target.Position, color, 3f);
+            }
+
+            var assignedToMe = i < currentSet.Length && orderedRoles[pcSlot].role == currentSet[i].role && orderedRoles[pcSlot].order == currentSet[i].order;
+            Arena.AddLine(blackHoleActor.Position, target.Position, assignedToMe ? Colors.Safe : Colors.Danger, 3.0f);
+        }
+
+        if (dmuConfig.BlackHole != DMUConfig.P3BlackHoleStrategy.BlackHoleNone && currentSet.Length > 0 && Tethers.Count > 0)
+        {
+            var assignedIdx = AssignedTetherIndex(pcSlot);
+            if (assignedIdx >= 0)
+            {
+                var secondIdx = AssignedTetherIndex(pcSlot, assignedIdx + 1);
+                var dir = (Tethers[assignedIdx].blackHole.Position - Module.Center).Normalized();
+                if (secondIdx >= 0)
+                {
+                    dir = (dir + (Tethers[secondIdx].blackHole.Position - Module.Center).Normalized()).Normalized();
+                }
+
+                var aimSpot = dmuConfig.BlackHoleAim switch
+                {
+                    DMUConfig.P3BlackHoleAimStrategy.Clockwise => Module.Center + dir.Rotate(-75f.Degrees()) * 10.0f,
+                    DMUConfig.P3BlackHoleAimStrategy.CounterClockwise => Module.Center + dir.Rotate(75f.Degrees()) * 10.0f,
+                    _ => Module.Center + dir * 14.0f,
+                };
+                Arena.ZoneCircleOutline(aimSpot, 1.0f, Colors.Safe, 2.0f);
+            }
+            else
+            {
+                Arena.ZoneCircleOutline(Module.Center, 1.0f, Colors.Safe, 2.0f);
+            }
+        }
+    }
+
+    // TODO move into data actor at some point called CWWith
+    private void SortTethersCW()
+    {
+        if (kefkaMax == null || kefkaMax.boss == null)
+        {
+            return;
+        }
+
+        var startingPos = kefkaMax.boss.Position - kefkaMax.boss.Rotation.ToDirection() * 20.0f;
+        var startingAngle = (startingPos - Module.Center).ToAngle().Rad + 5 * MathF.PI / 180;
+
+        var list = new List<((Actor BlackHoleActor, ulong PlayerID) item, float angle)>();
+        foreach (var tether in Tethers)
+        {
+            var thisAngle = (tether.blackHole.Position - Module.Center).ToAngle().Rad;
+            if (thisAngle > startingAngle)
+            {
+                thisAngle -= Angle.DoublePI;
+            }
+            list.Add((tether, thisAngle));
+        }
+        list.Sort(static (a, b) => b.angle.CompareTo(a.angle));
+        Tethers.Clear();
+        for (var i = 0; i < list.Count; ++i)
+        {
+            Tethers.Add(list[i].item);
         }
     }
 }
@@ -1440,7 +1976,9 @@ sealed class P3Blizzard(DMU module) : Components.GenericBaitAway(module, centerA
 {
     private Actor? boss = null;
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
+    private readonly DMUConfig dmuConfig = Service.Config.Get<DMUConfig>();
     private readonly Actor kefkaBoss = module.BossP3()!;
+    private DateTime activation;
     private WDir? facing;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -1449,11 +1987,13 @@ sealed class P3Blizzard(DMU module) : Components.GenericBaitAway(module, centerA
         {
             boss = caster;
             facing = kefkaBoss.Rotation.ToDirection();
+            activation = Module.CastFinishAt(spell, 0.1d);
         }
 
         if (spell.Action.ID == (uint)AID.BlizzardIIIBaitCast)
         {
             NumCasts++;
+            activation = WorldState.FutureTime(3.05d);
 
             if (NumCasts == 16)
             {
@@ -1473,32 +2013,112 @@ sealed class P3Blizzard(DMU module) : Components.GenericBaitAway(module, centerA
 
         foreach (var player in Raid.WithoutSlot())
         {
-            CurrentBaits.Add(new(boss, player, DMUShapes.Circle6));
+            CurrentBaits.Add(new(boss, player, DMUShapes.Circle6, activation));
         }
-    }
-
-    public override void DrawArenaForeground(int pcSlot, Actor pc)
-    {
-        base.DrawArenaForeground(pcSlot, pc);
-        if (NumCasts >= 16 || pcSlot < 0 || pcSlot >= 8 || facing is not { } direction || partyConfig.SlotsPerAssignment(Raid).Length == 0)
-            return;
-        var role = partyConfig[Raid.Members[pcSlot].ContentId];
-        var next = KoreanP3Positions.Blizzard(Arena.Center, direction, role);
-        if (NumCasts < 8)
-            Arena.ZoneCircleOutline(Arena.Center, 1f, Colors.Safe, 2f);
-        Arena.ZoneCircleOutline(next, 1f, NumCasts < 8 ? Colors.Danger : Colors.Safe, 2f);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         base.AddHints(slot, actor, hints);
 
-        if (NumCasts >= 16 || boss == null)
+        if (NumCasts >= 16 || boss == null || (!dmuConfig.UseKorean && dmuConfig.StompAMole == DMUConfig.P3StompAMoleStrategy.StompAMoleNone))
         {
             return;
         }
 
         hints.Add(NumCasts < 8 ? "Blizzard Bait 1 (green) -> Bait 2 (red)" : "Blizzard Bait 2 (green)", false);
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (dmuConfig.UseKorean)
+        {
+            if (NumCasts >= 16 || pcSlot < 0 || pcSlot >= 8 || facing is not { } direction || partyConfig.SlotsPerAssignment(Raid).Length == 0)
+                return;
+            var role = partyConfig[Raid.Members[pcSlot].ContentId];
+            var next = KoreanP3Positions.Blizzard(Arena.Center, direction, role);
+            if (NumCasts < 8)
+                Arena.ZoneCircleOutline(Arena.Center, 1f, Colors.Safe, 2f);
+            Arena.ZoneCircleOutline(next, 1f, NumCasts < 8 ? Colors.Danger : Colors.Safe, 2f);
+            return;
+        }
+
+        if (NumCasts >= 16 || dmuConfig.StompAMole == DMUConfig.P3StompAMoleStrategy.StompAMoleNone)
+        { // TODO remove this when adding hints array
+            return;
+        }
+
+        var slots = partyConfig.SlotsPerAssignment(Raid);
+        if (slots.Length == 0)
+        {
+            return;
+        }
+        var assignment = partyConfig[Raid.Members[pcSlot].ContentId];
+
+        if (pc.Class.IsDD())
+        {
+            if (NumCasts < 8)
+            {
+                Arena.ZoneCircleOutline(kefkaBoss.Position + 10.0f * kefkaBoss.Rotation.ToDirection(), 1.0f, Colors.Safe);
+            }
+
+            if (assignment is PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1)
+            {
+                if (NumCasts < 8)
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position + 10.0f * kefkaBoss.Rotation.ToDirection() - 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Danger);
+                }
+                else
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position + 10.0f * kefkaBoss.Rotation.ToDirection() - 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Safe);
+                }
+            }
+
+            if (assignment is PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2)
+            {
+                if (NumCasts < 8)
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position + 10.0f * kefkaBoss.Rotation.ToDirection() + 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Danger);
+                }
+                else
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position + 10.0f * kefkaBoss.Rotation.ToDirection() + 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Safe);
+                }
+            }
+        }
+
+        if (pc.Class.IsSupport())
+        {
+            if (NumCasts < 8)
+            {
+                Arena.ZoneCircleOutline(kefkaBoss.Position - 10.0f * kefkaBoss.Rotation.ToDirection(), 1.0f, Colors.Safe);
+            }
+
+            if (assignment is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.H1)
+            {
+                if (NumCasts < 8)
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position - 10.0f * kefkaBoss.Rotation.ToDirection() - 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Danger);
+                }
+                else
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position - 10.0f * kefkaBoss.Rotation.ToDirection() - 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Safe);
+                }
+            }
+
+            if (assignment is PartyRolesConfig.Assignment.OT or PartyRolesConfig.Assignment.H2)
+            {
+                if (NumCasts < 8)
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position - 10.0f * kefkaBoss.Rotation.ToDirection() + 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Danger);
+                }
+                else
+                {
+                    Arena.ZoneCircleOutline(kefkaBoss.Position - 10.0f * kefkaBoss.Rotation.ToDirection() + 8.0f * kefkaBoss.Rotation.ToDirection().OrthoL(), 1.0f, Colors.Safe);
+                }
+            }
+        }
     }
 }
 
@@ -1567,7 +2187,7 @@ sealed class KnockDown(BossModule module) : Components.GenericStackSpread(module
                 }
             }
 
-            Stacks.Add(new(target, 6.0f, 4, 4, forbiddenPlayers: ~allowedPlayers));
+            Stacks.Add(new(target, 6.0f, 4, 4, WorldState.FutureTime(5.0d), ~allowedPlayers));
         }
     }
 
@@ -1582,26 +2202,34 @@ sealed class KnockDown(BossModule module) : Components.GenericStackSpread(module
             }
         }
     }
-    public override void DrawArenaForeground(int pcSlot, Actor pc)
-    {
-        base.DrawArenaForeground(pcSlot, pc);
-        // Wait until the second set of ice circles has locked at player positions.
-        if (Module.FindComponent<P3Blizzard>() is { NumCasts: < 16 })
-            return;
-        if (Stacks.Any(stack => stack.Target.Class.IsSupport() == pc.Class.IsSupport()))
-            Arena.ZoneCircleOutline(Arena.Center, 1f, Colors.Safe, 2f);
-    }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         base.AddHints(slot, actor, hints);
-
-        if (Module.FindComponent<P3Blizzard>() is { NumCasts: < 16 })
+        if (Service.Config.Get<DMUConfig>().UseKorean && Module.FindComponent<P3Blizzard>() is { NumCasts: < 16 })
             return;
 
         if (Stacks.Count > 0 && (stackClass.IsSupport() && actor.Class.IsSupport() || stackClass.IsDD() && actor.Class.IsDD()))
         {
             hints.Add("Stack MID (4-man)!", false);
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (Service.Config.Get<DMUConfig>().UseKorean)
+        {
+            if (Module.FindComponent<P3Blizzard>() is { NumCasts: < 16 })
+                return;
+            if (Stacks.Exists(stack => stack.Target.Class.IsSupport() == pc.Class.IsSupport()))
+                Arena.ZoneCircleOutline(Arena.Center, 1f, Colors.Safe, 2f);
+            return;
+        }
+
+        if (Stacks.Count > 0 && (stackClass.IsSupport() && pc.Class.IsSupport() || stackClass.IsDD() && pc.Class.IsDD()))
+        {
+            Arena.ZoneCircleOutline(Module.Center, 1.5f, Colors.Safe, 2.0f);
         }
     }
 }
@@ -1611,12 +2239,14 @@ sealed class BigBang(BossModule module) : Components.GenericAOEs(module)
     private readonly KnockDown? stacks = module.FindComponent<KnockDown>();
     private readonly List<AOEInstance> aoes = [];
     private bool active = false;
+    private DateTime activation;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.BigBangCast)
         {
             active = true;
+            activation = Module.CastFinishAt(spell, 0.1d);
         }
     }
 
@@ -1633,7 +2263,7 @@ sealed class BigBang(BossModule module) : Components.GenericAOEs(module)
         {
             foreach (var stack in stacks.stackLocations)
             {
-                aoes.Add(new(DMUShapes.Circle6, stack));
+                aoes.Add(new(DMUShapes.Circle6, stack, default, activation));
             }
         }
     }
@@ -1668,6 +2298,8 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
     private readonly PartyRolesConfig partyConfig = Service.Config.Get<PartyRolesConfig>();
     private readonly DMUConfig dmuConfig = Service.Config.Get<DMUConfig>();
 
+    private DateTime nextTower;
+
     private int CurrentWave => NumCasts < 2 ? 0 : 1;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -1675,6 +2307,7 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
         if (spell.Action.ID == (uint)AID.StompAMoleCast)
         {
             boss = caster;
+            nextTower = Module.CastFinishAt(spell, 1.65d);
         }
     }
 
@@ -1685,6 +2318,28 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
             var wave = NumCasts < 2 ? 0 : 1;
             towers.RemoveAll(t => t.wave == wave && t.tower.Position.AlmostEqual(caster.Position, 1.0f));
             NumCasts++;
+            nextTower = WorldState.FutureTime(1.33d);
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        BitMask soakers = default;
+        var wave = CurrentWave;
+        var count = towers.Count;
+        for (var i = 0; i < count; ++i)
+        {
+            var (tower, _, w) = towers[i];
+            if (w == wave)
+            {
+                soakers |= ~tower.ForbiddenSoakers;
+            }
+        }
+
+        soakers &= Raid.WithSlot(false, true, true).Mask();
+        if (soakers != default)
+        {
+            hints.AddPredictedDamage(soakers, nextTower, AIHints.PredictedDamageType.Raidwide);
         }
     }
 
@@ -1737,7 +2392,10 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
         foreach (var (tower, _, w) in towers)
         {
             if (w != wave)
+            {
                 continue;
+            }
+
             if (tower.ForbiddenSoakers[pcSlot] || !tower.IsInside(pc) && tower.NumInside(Module) >= tower.MaxSoakers)
             {
                 tower.Shape.Draw(Arena, tower.Position, tower.Rotation);
@@ -1747,7 +2405,7 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
 
     private TowerSide? AssignedTowerSide(int slot)
     {
-        if (dmuConfig.P3StompAMole == DMUConfig.P3StompAMoleStrategy.StompAMoleNone)
+        if (dmuConfig.StompAMole == DMUConfig.P3StompAMoleStrategy.StompAMoleNone)
         {
             return null;
         }
@@ -1759,7 +2417,7 @@ sealed class StompAMole(BossModule module) : Components.GenericTowers(module)
         }
 
         var assignment = partyConfig[Raid.Members[slot].ContentId];
-        if (dmuConfig.P3StompAMole == DMUConfig.P3StompAMoleStrategy.LPDURole)
+        if (dmuConfig.StompAMole == DMUConfig.P3StompAMoleStrategy.LPDURole)
         {
             return assignment is PartyRolesConfig.Assignment.MT or PartyRolesConfig.Assignment.OT or
                 PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.M2

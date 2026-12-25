@@ -89,7 +89,9 @@ sealed class ParticleConcentration(BossModule module) : Components.GenericTowers
     public override void OnMapEffect(byte index, uint state)
     {
         if (state != 0x00020001u) // appear
+        {
             return;
+        }
 
         var (offset, count) = index switch
         {
@@ -156,7 +158,7 @@ sealed class ParticleConcentration(BossModule module) : Components.GenericTowers
             var towers = CollectionsMarshal.AsSpan(Towers);
             for (var i = 0; i < count; ++i)
             {
-                if (towers[i].Position == pos)
+                if (towers[i].Position.AlmostEqual(pos, 1f))
                 {
                     Towers.RemoveAt(i);
                     return;

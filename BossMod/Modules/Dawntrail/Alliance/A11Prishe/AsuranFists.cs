@@ -24,7 +24,13 @@ sealed class AsuranFists(BossModule module) : Components.GenericTowers(module)
         {
             ++NumCasts;
             if (spell.Action.ID == (uint)AID.AsuranFists3)
+            {
                 Towers.Clear();
+            }
+            else if (Towers.Count != 0)
+            {
+                Towers.Ref(0).Activation = WorldState.FutureTime(1.2d);
+            }
         }
     }
 }

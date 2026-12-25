@@ -10,6 +10,12 @@ sealed class WaveCannon : Components.BaitAwayEveryone
     public WaveCannon(BossModule module) : base(module, module.Enemies((uint)OID.StatueWaveCannon) is var statues && statues.Count != 0 ? statues[0] : null, new AOEShapeRect(100.0f, 3.0f))
     {
         activation = WorldState.FutureTime(baitActivation);
+        var baits = CollectionsMarshal.AsSpan(CurrentBaits);
+        var len = baits.Length;
+        for (var i = 0; i < len; ++i)
+        {
+            baits[i].Activation = activation;
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -24,7 +30,7 @@ sealed class WaveCannon : Components.BaitAwayEveryone
     {
         base.AddHints(slot, actor, hints);
 
-        if (CurrentBaits.Count == 0 || !dmuConfig.P1WaveCannonHints || !dmuConfig.P1WaveCannonAssignment.Validate())
+        if (CurrentBaits.Count == 0 || !dmuConfig.P1WaveCannonHints || !dmuConfig.WaveCannonAssignment.Validate())
         {
             return;
         }
@@ -36,7 +42,7 @@ sealed class WaveCannon : Components.BaitAwayEveryone
         }
 
         var assignment = partyConfig[Raid.Members[slot].ContentId];
-        var order = dmuConfig.P1WaveCannonAssignment[assignment];
+        var order = dmuConfig.WaveCannonAssignment[assignment];
         hints.Add($"Wave Cannon conga spot #{order + 1} (W->E)", false);
     }
 
@@ -49,7 +55,7 @@ sealed class WaveCannon : Components.BaitAwayEveryone
 
         base.DrawArenaForeground(pcSlot, pc);
 
-        if (!dmuConfig.P1WaveCannonHints || !dmuConfig.P1WaveCannonAssignment.Validate())
+        if (!dmuConfig.P1WaveCannonHints || !dmuConfig.WaveCannonAssignment.Validate())
         {
             return;
         }
@@ -61,7 +67,7 @@ sealed class WaveCannon : Components.BaitAwayEveryone
         }
 
         var assignment = partyConfig[Raid.Members[pcSlot].ContentId];
-        var order = dmuConfig.P1WaveCannonAssignment[assignment];
+        var order = dmuConfig.WaveCannonAssignment[assignment];
         var safeSpot = P1WaveCannonData.safeSpots[order];
         Arena.ZoneCircleOutline(safeSpot, PositionDrawSize.PRECISE, Colors.Safe, 2.0f);
     }
@@ -73,7 +79,9 @@ sealed class WaveCannon : Components.BaitAwayEveryone
             return;
         }
 
-        if (!dmuConfig.P1WaveCannonAssignment.Validate())
+        hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask(), activation, AIHints.PredictedDamageType.Raidwide);
+
+        if (!dmuConfig.WaveCannonAssignment.Validate())
         {
             return;
         }
@@ -84,7 +92,7 @@ sealed class WaveCannon : Components.BaitAwayEveryone
             return;
         }
 
-        var order = dmuConfig.P1WaveCannonAssignment[assignment];
+        var order = dmuConfig.WaveCannonAssignment[assignment];
         var safeSpot = P1WaveCannonData.safeSpots[order];
 
         var remaining = (activation - WorldState.CurrentTime).TotalSeconds;
@@ -260,7 +268,7 @@ sealed class WaveCannonTowers(BossModule module) : Components.CastTowers(module,
 
     private void SetupSpecificForbiddenPlayers()
     {
-        if (!dmuConfig.P1WaveCannonAssignment.Validate())
+        if (!dmuConfig.WaveCannonAssignment.Validate())
         {
             SetupDefaultForbiddenPlayers();
             return;
@@ -278,7 +286,7 @@ sealed class WaveCannonTowers(BossModule module) : Components.CastTowers(module,
             }
 
             var assignment = partyConfig[Raid.Members[i].ContentId];
-            var order = dmuConfig.P1WaveCannonAssignment[assignment];
+            var order = dmuConfig.WaveCannonAssignment[assignment];
             soakers.Add((i, order));
         }
 

@@ -66,7 +66,7 @@ sealed class Snowboulder(BossModule module) : Components.GenericAOEs(module)
             {
                 ref readonly var targ = ref targets[i];
                 var slot = Raid.FindSlot(targ.ID);
-                if (slot < PartyState.MaxPartySize)
+                if (slot is >= 0 and < PartyState.MaxPartySize)
                 {
                     Vulnerable[slot] = true;
                 }
@@ -81,7 +81,7 @@ sealed class Snowboulder(BossModule module) : Components.GenericAOEs(module)
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (!isInit || slot > PartyState.MaxPartySize)
+        if (!isInit || slot is < 0 or >= PartyState.MaxPartySize)
         {
             return;
         }
@@ -141,7 +141,10 @@ sealed class SnowBoulderKnockback(BossModule module) : Components.GenericKnockba
     {
         var count = _kbs.Count;
         if (count == 0)
+        {
             return [];
+        }
+
         var kbs = CollectionsMarshal.AsSpan(_kbs);
         var max = count > 2 ? 2 : count;
         return kbs[..max];

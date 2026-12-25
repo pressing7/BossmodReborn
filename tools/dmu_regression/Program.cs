@@ -20,8 +20,27 @@ class Program
         Check.That((int)DMUConfig.P2ForsakenStrategy.Meow_DN_ZENITH_Markers == 1, "Keep serialized marker value");
         Check.That((int)DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex == 2, "Keep serialized Korean/Kroxy value");
         Check.That((int)DMUConfig.P2ForsakenStrategy.ForsakenNone == 3, "None must not displace existing settings");
-        TowerHistory(); Trines(); Positions(); BlackHoles(); ElementTowers(); FinalForsaken(); NearestPlayers();
+        Presets(); TowerHistory(); Trines(); Positions(); BlackHoles(); ElementTowers(); FinalForsaken(); NearestPlayers();
         Console.WriteLine($"PASS: {Check.Count} assertions; P2 wave history/transfers + 120 Trine permutations; P3 positions/10 tether rounds; P5 towers/interleaved events/final baits.");
+    }
+    static void Presets()
+    {
+        var config = Service.Config.Get<DMUConfig>();
+        Check.That(config.UseKorean && config.KoreanTowers, "KR defaults");
+        Check.That(!config.IsFieldEnabled(nameof(config.P2ForsakenFinalBait)), "KR final bait is fixed");
+        config.UseNAUR = true;
+        Check.That(!config.UseKorean && !config.KoreanTowers, "WTFDIG must not activate KR Kroxy");
+        Check.That(config.Forsaken == DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex, "WTFDIG Kroxy selected");
+        var m = new DMU();
+        new P5ForsakenBait(m).DrawArenaForeground(0,new());
+        Check.Near(m.Arena.Drawn.Single().Position, At(180,13.5f), "WTFDIG opening bait is south");
+        config.UseNAUR = false;
+        Check.That(config.KoreanTowers && config.UseKorean, "Removing the override restores KR settings");
+        config.P2Forsaken = DMUConfig.P2ForsakenStrategy.NAKroxy;
+        Check.That(!config.KoreanTowers && config.UseKorean && config.IsFieldEnabled(nameof(config.P2ForsakenFinalBait)), "Standalone NA Kroxy is independent of P3/P5");
+        config.P2Forsaken = DMUConfig.P2ForsakenStrategy.Kroxy_Rinon_Melee_Flex;
+        foreach (var (role,angle) in new[] { (Role.Tank,0), (Role.Healer,225), (Role.Melee,135), (Role.Ranged,135) })
+            Check.Near(KoreanP5Positions.AutoStack(C,role)!.Value,At(angle,8),"P5 true-north role stacks");
     }
     static void TowerHistory()
     {
@@ -191,6 +210,7 @@ class Program
             s.OnCastStarted(caster,spell);s.OnCastStarted(caster,spell); // duplicated notification must not advance twice
             m.Arena.Drawn.Clear();s.DrawArenaForeground(0,new());Check.Near(m.Arena.Drawn.Single().Position,At(225+step*90,11),"Move on telegraph, once");
             s.OnEventCast(caster,new(){Action=new(){ID=(uint)AID.ForsakenAOEBait}});
+            Check.That(s.ActiveAOEs(0,new())[step-1].Activation==default,"Landed ground does not retain an upcoming damage time");
             Check.That(s.NumCasts==step&&s.ActiveAOEs(0,new()).Length==step,"Retain landed floor AOEs");
             s.OnEventCast(caster,new(){Action=new(){ID=(uint)AID.ForsakenBonds}});
         }

@@ -72,8 +72,8 @@ public enum AID : uint
     AbsoluteZeroHit = 20008, // Boss->self, no cast, range 40 circle
     AbsoluteZeroHitTarget = 20009, // Helper->player, no cast, single-target
     EndlessIceAge = 19991, // IceVeil->self, 45.0s cast, range 40 circle
-    InescapableIllumination = 19981,
-    Skyfall = 19988,
+    InescapableIllumination = 19981, // Inescapable Illumination, 40y circle
+    Skyfall = 19988, // Helper->location, no cast, range 100 circle (enrage)
 }
 
 public enum SID : uint
@@ -126,18 +126,24 @@ sealed class Holy(BossModule module) : Components.GenericAOEs(module)
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID != (uint)AID.Holy)
+        {
             return;
+        }
 
         _aoes.Clear();
         var act = Module.CastFinishAt(spell);
         for (var i = 0; i < 8; ++i)
+        {
             _aoes.Add(new(_shape, E08Shiva.Phase1Center + 16 * (i * 45f).Degrees().ToDirection(), default, act));
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.Holy)
+        {
             _aoes.Clear();
+        }
     }
 }
 
@@ -154,7 +160,9 @@ sealed class BrightHunger(BossModule module) : Components.GenericTowers(module, 
     public override void OnMapEffect(byte index, uint state)
     {
         if (state is not 0x00020001 and not 0x00080004 and not 0x00040004)
+        {
             return;
+        }
 
         var (dir, min) = index switch
         {
@@ -168,21 +176,33 @@ sealed class BrightHunger(BossModule module) : Components.GenericTowers(module, 
             _ => default
         };
         if (min == 0)
+        {
             return;
+        }
 
         var pos = Module.Center + 8 * dir.ToDirection();
         if (state == 0x00020001)
+        {
             Towers.Add(new(pos, 4, min, min, _forbidden, WorldState.FutureTime(8)));
+        }
         else
+        {
             RemoveTowers(pos);
+        }
     }
 
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID != (uint)IconID.PathOfLight)
+        {
             return;
-        _forbidden.Set(Raid.FindSlot(actor.InstanceID));
-        UpdateForbidden();
+        }
+
+        if (Raid.FindSlot(actor.InstanceID) is var slot && slot >= 0)
+        {
+            _forbidden.Set(slot);
+            UpdateForbidden();
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -190,7 +210,13 @@ sealed class BrightHunger(BossModule module) : Components.GenericTowers(module, 
         if (spell.Action.ID == (uint)AID.ThePathOfLightCone)
         {
             foreach (var t in spell.Targets)
-                _forbidden.Clear(Raid.FindSlot(t.ID));
+            {
+                if (Raid.FindSlot(t.ID) is var slot && slot >= 0)
+                {
+                    _forbidden.Clear(slot);
+                }
+            }
+
             UpdateForbidden();
         }
 
@@ -201,7 +227,10 @@ sealed class BrightHunger(BossModule module) : Components.GenericTowers(module, 
         }
 
         if (spell.Action.ID != (uint)AID.BrightHunger)
+        {
             return;
+        }
+
         ++NumCasts;
         RemoveTowers(spell.TargetXZ);
     }
@@ -211,14 +240,18 @@ sealed class BrightHunger(BossModule module) : Components.GenericTowers(module, 
         for (var i = Towers.Count - 1; i >= 0; --i)
         {
             if (Towers[i].Position.AlmostEqual(pos, 1f))
+            {
                 Towers.RemoveAt(i);
+            }
         }
     }
 
     private void UpdateForbidden()
     {
         for (var i = 0; i < Towers.Count; ++i)
+        {
             Towers.Ref(i).ForbiddenSoakers = _forbidden;
+        }
     }
 }
 
@@ -247,11 +280,43 @@ sealed class TwinStillnessSilence(BossModule module) : Components.GenericAOEs(mo
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
-        if (spell.Action.ID is (uint)AID.TwinStillness or (uint)AID.TwinSilence or (uint)AID.TwinSecond or (uint)AID.TwinStillnessSecond)
+        if (spell.Action.ID is (uint)AID.TwinStillness or (uint)AID.TwinSilence or (uint)AID.TwinSecond or (uint)AID.TwinStillnessSecond or (uint)AID.TwinSilence1 or (uint)AID.Weaponskill2)
         {
             ++NumCasts;
             if (_aoes.Count > 0)
+            {
                 _aoes.RemoveAt(0);
+            }
+        }
+    }
+}
+
+sealed class SpitefulDance(BossModule module) : Components.GenericAOEs(module)
+{
+    private readonly List<AOEInstance> _aoes = [];
+    private static readonly AOEShapeCircle _inner = new(16f);
+    private static readonly AOEShapeDonut _outer = new(4f, 20f);
+
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoes.Count != 0 ? CollectionsMarshal.AsSpan(_aoes)[..1] : [];
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.SpitefulDance)
+        {
+            _aoes.Add(new(_inner, caster.Position, default, Module.CastFinishAt(spell)));
+            _aoes.Add(new(_outer, caster.Position, default, Module.CastFinishAt(spell, 2.1d)));
+        }
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action.ID is (uint)AID.SpitefulDance or (uint)AID.SpitefulDance1 or (uint)AID.Weaponskill1)
+        {
+            ++NumCasts;
+            if (_aoes.Count > 0)
+            {
+                _aoes.RemoveAt(0);
+            }
         }
     }
 }
@@ -261,7 +326,9 @@ sealed class FrigidWater(BossModule module) : Components.SpreadFromIcon(module, 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == SpreadAction)
+        {
             Spreads.Clear();
+        }
     }
 }
 sealed class HeavenlyStrike(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.HeavenlyStrike, 12);
@@ -277,7 +344,9 @@ sealed class ShiningArmor(BossModule module) : Components.GenericGaze(module, (u
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action.ID == (uint)AID.RedressHoly)
+        {
             _activation = WorldState.FutureTime(5.1f);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
@@ -306,7 +375,10 @@ sealed class ThinIceHint(BossModule module) : Components.GenericKnockback(module
     {
         var dist = SlideDistance(actor);
         if (dist <= 0)
+        {
             return;
+        }
+
         hints.Add($"Slippery floor. Careful!");
         base.AddHints(slot, actor, hints);
     }
@@ -328,7 +400,17 @@ sealed class HeartAsunder(BossModule module) : Components.CastCounter(module, (u
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
     {
         if (_next != default && _next > WorldState.CurrentTime)
+        {
             hints.Add($"Crystal pulse in {(_next - WorldState.CurrentTime).TotalSeconds:f1}s");
+        }
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (_next != default && _next > WorldState.CurrentTime && E08Shiva.InAddsPhase(Module))
+        {
+            hints.AddPredictedDamage(Raid.WithSlot().Mask(), _next);
+        }
     }
 }
 
@@ -341,14 +423,19 @@ sealed class CrystalBleed(BossModule module) : Components.GenericAOEs(module)
     {
         _aoes.Clear();
         if (!E08Shiva.InAddsPhase(Module))
+        {
             return [];
+        }
+
         var crystal = E08Shiva.NearestCrystal(Module, actor.Position);
         var crystals = Module.Enemies((uint)OID.Mothercrystal);
         for (var i = 0; i < crystals.Count; ++i)
         {
             var c = crystals[i];
             if (!c.IsDeadOrDestroyed && E08Shiva.OnSamePlatform(c.Position, crystal))
+            {
                 _aoes.Add(new(_shape, c.Position));
+            }
         }
         return CollectionsMarshal.AsSpan(_aoes);
     }
@@ -361,22 +448,31 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID != (uint)TetherID.Luminous || source.OID != (uint)OID.LuminousAether)
+        {
             return;
+        }
+
         RemoveTethers(source);
         if (WorldState.Actors.Find(tether.Target) is { } target)
+        {
             _tethers.Add((source, target));
+        }
     }
 
     public override void OnUntethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID == (uint)TetherID.Luminous)
+        {
             RemoveTethers(source);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID is (uint)AID.RushHit or (uint)AID.LuminousReach)
+        {
             RemoveTethers(caster);
+        }
     }
 
     private void RemoveTethers(Actor source)
@@ -384,7 +480,9 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
         for (var i = _tethers.Count - 1; i >= 0; --i)
         {
             if (_tethers[i].Source == source)
+            {
                 _tethers.RemoveAt(i);
+            }
         }
     }
 
@@ -394,7 +492,9 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
         {
             var t = _tethers[i];
             if (t.Source == source && t.Target.OID == (uint)OID.Mothercrystal)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -402,16 +502,27 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
     private Actor? LocalLuminous(Actor actor)
     {
         if (!E08Shiva.InAddsPhase(Module))
+        {
             return null;
+        }
+
         var crystal = E08Shiva.NearestCrystal(Module, actor.Position);
         if (!E08Shiva.OnSamePlatform(actor.Position, crystal))
+        {
             return null;
+        }
+
         foreach (var (src, tgt) in _tethers)
         {
             if (!E08Shiva.OnSamePlatform(src.Position, crystal))
+            {
                 continue;
+            }
+
             if (tgt.OID == (uint)OID.Mothercrystal || tgt == actor) // need to grab, or already holding: stay still so autorot doesn't drop it
+            {
                 return src;
+            }
         }
         return null;
     }
@@ -419,7 +530,9 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (LocalLuminous(actor) is Actor src && TetheredToCrystal(src))
+        {
             hints.Add("Grab tether!");
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -428,7 +541,10 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
         foreach (var (src, tgt) in _tethers)
         {
             if (!E08Shiva.OnSamePlatform(src.Position, crystal))
+            {
                 continue;
+            }
+
             Arena.AddLine(src.Position, tgt.Position, tgt.OID == (uint)OID.Mothercrystal ? Colors.Danger : Colors.Safe);
             Arena.Actor(src);
         }
@@ -437,7 +553,9 @@ sealed class LuminousRush(BossModule module) : BossComponent(module)
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (LocalLuminous(actor) is not { } src)
+        {
             return;
+        }
 
         // high weight because autorot will keep taking you off the tether
         hints.GoalZones.Add(AIHints.GoalProximity(src.Position, 25, 1000));
@@ -454,7 +572,10 @@ sealed class ShatteredWorld(BossModule module) : Components.RaidwideCast(module,
         {
             var party = Raid.WithoutSlot();
             if (party.Length == 0)
+            {
                 return;
+            }
+
             focus = party[0];
         }
 
@@ -497,7 +618,9 @@ sealed class AetherAdds(BossModule module) : Components.AddsMulti(module, [(uint
         for (var i = 0; i < actors.Count; ++i)
         {
             if (E08Shiva.OnSamePlatform(actors[i].Position, crystal))
+            {
                 Arena.Actor(actors[i]);
+            }
         }
     }
 
@@ -509,7 +632,10 @@ sealed class AetherAdds(BossModule module) : Components.AddsMulti(module, [(uint
         {
             var e = targets[i];
             if (Array.IndexOf(OIDs, e.Actor.OID) < 0)
+            {
                 continue;
+            }
+
             if (!E08Shiva.OnSamePlatform(e.Actor.Position, crystal))
             {
                 e.Priority = AIHints.Enemy.PriorityPointless;
@@ -550,6 +676,7 @@ sealed class E08ShivaStates : StateMachineBuilder
             .ActivateOnEnter<ThePathOfLight>()
             .ActivateOnEnter<BrightHunger>()
             .ActivateOnEnter<TwinStillnessSilence>()
+            .ActivateOnEnter<SpitefulDance>()
             .ActivateOnEnter<EndlessIceAge>()
             .ActivateOnEnter<ShatteredWorld>()
             .ActivateOnEnter<HeartAsunder>()
@@ -560,19 +687,24 @@ sealed class E08ShivaStates : StateMachineBuilder
         phase.Raw.Update = () =>
         {
             if (Module.PrimaryActor.IsDestroyed)
+            {
                 return true;
+            }
+
             var veils = Module.Enemies((uint)OID.IceVeil);
             for (var i = 0; i < veils.Count; ++i)
             {
                 if (veils[i].IsDead || veils[i].HPMP.CurHP == 0)
+                {
                     return true;
+                }
             }
             return false;
         };
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 728, NameID = 9353)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 728, NameID = 9353)]
 public sealed class E08Shiva(WorldState ws, Actor primary) : BossModule(ws, primary, Phase1Center, Phase1Bounds)
 {
     public static readonly WPos Phase1Center = new(100, 100);
@@ -607,7 +739,10 @@ public sealed class E08Shiva(WorldState ws, Actor primary) : BossModule(ws, prim
         {
             var m = crystals[i];
             if (m.IsDeadOrDestroyed)
+            {
                 continue;
+            }
+
             var d = (m.Position - pos).LengthSq();
             if (d < bestDist)
             {
@@ -625,7 +760,9 @@ public sealed class E08Shiva(WorldState ws, Actor primary) : BossModule(ws, prim
         {
             var v = veils[i];
             if (v.IsTargetable && !v.IsDeadOrDestroyed)
+            {
                 return v;
+            }
         }
         return base.GetDefaultTarget(slot);
     }
@@ -642,7 +779,9 @@ public sealed class E08Shiva(WorldState ws, Actor primary) : BossModule(ws, prim
             for (var i = 0; i < crystals.Count; ++i)
             {
                 if (OnSamePlatform(crystals[i].Position, crystal))
+                {
                     Arena.Actor(crystals[i], Colors.Object);
+                }
             }
         }
         else

@@ -40,7 +40,7 @@ sealed class P3QuickmarchTrio(UCOB module) : BossComponent(module)
             RelativeNorth = actor.Position;
             _diveAt = WorldState.FutureTime(5.1f);
             var dirToNorth = Angle.FromDirection(actor.Position - Module.Center);
-            var assignments = _config.P3QuickmarchTrioAssignments.Resolve(Raid);
+            var assignments = _config.QuickmarchTrioAssignments.Resolve(Raid);
             var count = assignments.Count;
             var center = Arena.Center;
             for (var i = 0; i < count; ++i)
@@ -48,7 +48,7 @@ sealed class P3QuickmarchTrio(UCOB module) : BossComponent(module)
                 var p = assignments[i];
                 var left = p.group < 4;
                 var order = p.group & 3;
-                var offSafe = (60f + order * 20f).Degrees();
+                var offSafe = (55f + order * 18f).Degrees();
 
                 var dirSafe = dirToNorth + (left ? offSafe : -offSafe);
                 _safeSpots[p.slot] = center + 20f * dirSafe.ToDirection();
@@ -174,6 +174,7 @@ sealed class P3MegaflareSpreadStack : Components.UniformStackSpread
         {
             ref var stack = ref Stacks.Ref(0);
             var isTarget = stack.Target == actor || !stack.ForbiddenPlayers[slot];
+            hints.AddPredictedDamage(Raid.WithSlot(false, true, true).Mask() & ~stack.ForbiddenPlayers, stack.Activation, AIHints.PredictedDamageType.Shared);
 
             if (isTarget)
             {
@@ -439,9 +440,13 @@ sealed class P3TempestWing(BossModule module) : Components.TankbusterTether(modu
             }
         }
 
-        if (Targets.Any())
+        if (Targets.Any() && TetherDeadline != default)
         {
-            hints.AddPredictedDamage(Targets, activation, AIHints.PredictedDamageType.Tankbuster);
+            var hit = TetherDeadline.AddSeconds(0.2d);
+            if (hit > WorldState.CurrentTime)
+            {
+                hints.AddPredictedDamage(Targets, hit, AIHints.PredictedDamageType.Tankbuster);
+            }
         }
     }
 }

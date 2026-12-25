@@ -17,8 +17,10 @@ sealed class SpitFlame(BossModule module) : Components.UniformStackSpread(module
         if (Array.IndexOf(_targets, actor) is var order && order >= 0)
         {
             hints.Add($"Order: {order + 1}", false);
-            if (!_adds.Any(add => add.Position.InCircle(actor.Position, SpreadRadius)))
+            if (!_adds.AnyInRadius(actor.Position, SpreadRadius))
+            {
                 hints.Add("Hit at least one add!");
+            }
         }
     }
 
@@ -48,6 +50,8 @@ sealed class SpitFlame(BossModule module) : Components.UniformStackSpread(module
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.SpitFlameAOE)
+        {
             Spreads.RemoveAll(s => s.Target.InstanceID == spell.MainTargetID);
+        }
     }
 }

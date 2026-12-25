@@ -6,7 +6,7 @@ public enum OID : uint
     VoidHecteyes = 0x3666, // R1.2
     VoidPersona = 0x3667, // R1.2
     Voidzone = 0x1E963D,
-    Helper = 0x233C
+    Helper = 0x233C // R0.500, x10, Helper type
 }
 
 public enum AID : uint
@@ -36,7 +36,7 @@ public enum AID : uint
 }
 
 class VoidMortar(BossModule module) : Components.SimpleAOEs(module, (uint)AID.VoidMortar1, 13);
-class FocusInferi(BossModule module) : Components.VoidzoneAtCastTarget(module, 6, (uint)AID.FocusInferi, m => m.Enemies((uint)OID.Voidzone).Where(x => x.EventState != 7), 0);
+class FocusInferi(BossModule module) : Components.VoidzoneAtCastTarget(module, 6, (uint)AID.FocusInferi, static m => Components.Voidzone.ActiveEventObjects(m, (uint)OID.Voidzone), 0);
 class CarnemLevareCross(BossModule module) : Components.SimpleAOEs(module, (uint)AID.CarnemLevare1, new AOEShapeCross(40, 4));
 
 class CarnemLevareDonut(BossModule module) : Components.GenericAOEs(module)
@@ -50,14 +50,23 @@ class CarnemLevareDonut(BossModule module) : Components.GenericAOEs(module)
     {
         var count = _aoes.Count;
         if (count == 0)
+        {
             return [];
+        }
+
         var max = count > 4 ? 4 : count;
         var aoesLen = max;
         if (_aoesBuffer.Length < aoesLen)
+        {
             _aoesBuffer = new AOEInstance[aoesLen];
+        }
+
         var aoes = _aoesBuffer;
         for (var i = 0; i < max; ++i)
+        {
             aoes[i] = _aoes[i];
+        }
+
         return aoes.AsSpan(0, aoesLen);
     }
 
@@ -73,13 +82,17 @@ class CarnemLevareDonut(BossModule module) : Components.GenericAOEs(module)
         };
 
         if (shape != null)
+        {
             _aoes.Add(new(shape, spell.LocXZ, spell.Rotation, Module.CastFinishAt(spell)));
+        }
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         if ((AID)spell.Action.ID is AID.CarnemLevare2 or AID.CarnemLevare3 or AID.CarnemLevare4 or AID.CarnemLevare5)
+        {
             _aoes.RemoveAt(0);
+        }
     }
 }
 class MeatySlice(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MeatySlice, new AOEShapeRect(50, 6));
@@ -106,7 +119,7 @@ class OrcusStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, GroupType = BossModuleInfo.GroupType.Quest, GroupID = 69614, NameID = 10581)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "xan (ported from upstream and modified by The Combat Reborn Team - Malediktus, LTS)", GroupType = BossModuleInfo.GroupType.Quest, GroupID = 69614, NameID = 10581)]
 public class Orcus(WorldState ws, Actor primary) : BossModule(ws, primary, arena.Center, arena)
 {
     private static readonly ArenaBoundsCustom arena = new([new Polygon(new(-69.569f, -388), 19.5f, 64)], [new Rectangle(new(-69, -368), 20, 0.94f)]);

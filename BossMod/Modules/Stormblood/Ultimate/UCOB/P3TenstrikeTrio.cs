@@ -8,8 +8,8 @@ sealed class P3TenstrikeMeteorStream : MeteorStream
 
     public P3TenstrikeMeteorStream(BossModule module) : base(module)
     {
-        AddSpreads(Raid.WithoutSlot(true, true, true), WorldState.FutureTime(3.2d));
-        var assignments = CollectionsMarshal.AsSpan(Service.Config.Get<UCOBConfig>().P3QuickmarchTrioAssignments.Resolve(Raid));
+        AddSpreads(Raid.WithoutSlot(true, true, true), WorldState.FutureTime(6.2d));
+        var assignments = CollectionsMarshal.AsSpan(Service.Config.Get<UCOBConfig>().QuickmarchTrioAssignments.Resolve(Raid));
         var len = assignments.Length;
 
         for (var i = 0; i < len; ++i)
@@ -35,7 +35,9 @@ sealed class P3TenstrikeMeteorStream : MeteorStream
         }
 
         if (Module.FindComponent<Hatch>()?.IsTarget(slot) == true)
+        {
             return;
+        }
 
         if (_numHatches >= 6)
         {

@@ -1,4 +1,39 @@
-# 한섭 공략을 유지하는 원본 전체 동기화
+# 한섭 DMU·TOP 공략을 유지하는 원본 전체 동기화
+
+## 2026-12-25 동기화 기준
+
+한섭 pressing7/BossmodReborn:Korean (d709655c)과 원본 FFXIV-CombatReborn/BossmodReborn:main (bcd3087a)을 병합한다. 이전 공통 조상은 3014155f이다.
+
+| 구간 | 한섭 안내 | 설정 |
+| --- | --- | --- |
+| DMU P2 탑 | 1·2·3·8 / 4·5·6·7, 이전 문양과 외곽 교대, 4탑 고정, 8탑 양쪽 후보, 마지막 과거·미래 모두 상대 남쪽 2 | WTFDIG 끄기, P2 Forsaken = Korean (Kroxy-based). 원본 NA Kroxy, South Adjust, LPDU는 별도 선택 |
+| DMU P2 트라인 | 첫 외곽 삼각형 3개의 방향으로 분류. MT 20 / OT 16 / 본대 18 | Korean guides 켜기. 원본의 A·1 기준과 탱커 원근이 다름 |
+| DMU P3 | 카오스 MT·H2·M1·M2, 물·불 개인 범위, 직군별 손 위치, 상태와 피격 횟수에 따른 블랙홀 후보, 중앙→대각선 12 얼음 유도 | Korean guides 켜기. 탱 교대 및 탑 좌우는 별도 설정 |
+| DMU P5 | 평타 쉐어 8, 오케스트라 11→7→남쪽 11, 탱커 10/19, 무속성 두 명은 중복 속성의 시계 방향 두 번째 활성 탑, 마지막 SW→NW→NE→SE→SW 11 | Korean guides 켜기. WTFDIG를 켜면 원본 배정이 우선 |
+| TOP P1–3 | 전역 우선순위 H1 MT OT M1 M2 R1 R2 H2, 줄 15, 고정 북 판토 및 평타 산개, 동세네엑과 북쪽 쉐어 교대, 한섭 모니터 자리·방향 | Use NAUR 끄기. 저장된 개인 우선순위와 그룹 설정은 유지 |
+| TOP P5 | 델타 바깥 교대 및 각인 해제 대기, 시그마 실제 탑 배열과 개인 원, 오메가 첫 속박·원거리 두 후보, 둘째 숫자 양끝 후보 | 시그마·오메가마다 WorldState의 징을 새로 추적. 이전 기믹에서 그대로 남은 징은 무시 |
+
+공용 사건 감지와 공격 예측 시각은 원본을 따른다. DMU 한섭 계산은 KoreanPhase2/3/5.cs, TOP 모니터와 징은 KoreanMonitors.cs와 KoreanPlayerSigns.cs에 분리했다. 시그마는 처음부터 징을 수집하므로 레이저 컴포넌트가 아닌 전반 P5Sigma 활성 여부로 Hyper Pulse 8.8초/6.8초를 구분한다. 오메가 공격 시각은 차례 표시가 아니라 실제 원근거리 디버프 만료 시각을 쓴다.
+
+## 다음 동기화
+
+1. Korean과 **원본** main을 각각 가져온다. 포크의 main은 원본이 아니다.
+2. 별도 브랜치에서 원본 전체를 병합한다. 한쪽 파일만 선택하면 설정·타임라인과 기믹 본문이 어긋날 수 있다.
+3. 아래 회귀 검사와 PR의 Windows 빌드·ZIP 검사를 통과시킨 뒤 GitHub **Create a merge commit**으로 합친다. Squash/Rebase는 원본 조상 이력을 잃게 한다.
+4. 실제 리플레이에서 징 변경과 해제, 물·불 테두리, 탑 교대, 레이저 전후반을 확인한 뒤 별도 수동 Publish로 배포한다.
+
+~~~sh
+git fetch origin Korean
+git fetch upstream main
+git switch -c sync/korean-next origin/Korean
+git merge --no-ff upstream/main
+python tools/dmu_regression/run.py
+python tools/top_regression/run.py
+~~~
+
+두 검사는 Python 3.10 이상과 .NET 10 대상 SDK로 실제 설정·기믹 코드를 작은 호스트에 컴파일한다. 실게임 렌더링이나 실제 리플레이 파일 재생을 대신하지 않는다. PR 검사는 배포하지 않는다. 새 빌드의 필수 파일은 BossModRebornKR.dll/json, RebornMaterial.dll, RebornPresets.json이다.
+
+## 이전 기록: 2026-12-01
 
 2026-12-01 기준 원본 전체 업데이트를 병합했다. 공용 프레임워크, 다른 레이드 모듈, 자동 전투 및 의존성 변경도 포함한다. DMU의 한섭 공략과 한섭 전용 배포 설정을 유지한다.
 
@@ -30,21 +65,3 @@
 - P5 두 탱커 공격 완료까지 대기, 속성탑 종료 시 컴포넌트 해제, 마지막 쉐어 4회와 전멸기 타임라인, 장판 해제 이벤트.
 - 한섭 설치 ZIP에도 원본이 포함하는 `RebornMaterial.dll`을 필수로 포함하여 런타임 의존성 누락을 방지한다.
 - DMU의 근접 대상 선택은 동일 거리에 파티 순서가 유지되는 안정 정렬을 사용한다. 공용 프레임워크 및 다른 모듈은 원본 전체 변경을 그대로 포함한다.
-
-## 검증
-
-```sh
-python tools/dmu_regression/run.py
-```
-
-Python 3.10 이상과 .NET 11 SDK가 필요하다. 테스트는 현재 소스에서 실제 계산·컴포넌트 본문을 추출하며, 게임 서비스와 화면만 작은 테스트 호스트로 대체한다. 좌표 계산은 프로젝트의 실제 `WPosDir`, `Angle`, `BitMask`를 사용한다.
-
-4,133개 검증 항목을 통과했다. 초기 문양 32가지, Trine 20개 조합의 120개 등장 순서, 줄 10회 및 상태 갱신 대기, 속성탑 배치·방위·중복 속성 162가지와 이전 폭발/새 활성화가 겹치는 경우, 마지막 유도/중복 전조/장판 정리를 포함한다.
-
-`Korean integration validation` 워크플로는 Korean 대상 PR에서 회귀 검사와 Windows 전체 빌드, `BossModRebornKR` 어셈블리 식별자/버전, 설치 ZIP 생성을 검증한다. 공통 코드 변경만 있는 PR도 검증한다. 릴리스나 Dalamud 저장소 배포는 하지 않는다. 로컬 전체 빌드 완료는 확인되지 않았으므로, PR의 빌드 결과와 실제 리플레이/인게임 검증을 확인해야 한다. 특히 P3 물·불 자기 대상 테두리 표시는 이번 로직 테스트로 렌더링까지 검증한 것이 아니다.
-
-## 다음 원본 업데이트
-
-이번 병합 커밋은 기존 한섭 통합 커밋과 위 upstream 커밋을 모두 부모로 갖는다. **PR을 병합할 때 Create a merge commit을 사용한다.** Squash/Rebase로 합치면 원본을 병합한 이력이 사라져 다음 동기화에서 충돌을 반복할 수 있다.
-
-다음 업데이트도 Korean에서 작업 브랜치를 만들고 `git fetch upstream` → `git merge upstream/main`으로 전체 변경을 받는다. 충돌은 기믹별로 해결하며 DMU를 원본으로 통째로 덮어쓰지 않는다. `.github/workflows/korean-release.yml`, `tools/korean_release.py`와 한섭 배포 설정을 유지한 뒤 회귀 검사와 전체 빌드를 통과시키고 Korean에 병합한다. 정상 동작 확인 후 기존 Korean Build and Release의 Publish로 배포한다.

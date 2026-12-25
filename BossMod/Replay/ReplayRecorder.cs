@@ -8,7 +8,7 @@ namespace BossMod;
 
 public sealed class ReplayRecorder : IDisposable
 {
-    public const int Version = 32;
+    public const int Version = 33;
 
     // approach copied from https://stackoverflow.com/a/2565861
     // we don't care about reversing this "encryption" step; all we care about is that each unique ContentID is mapped to a unique "random" ContentID
@@ -50,6 +50,14 @@ public sealed class ReplayRecorder : IDisposable
         public bool Anonymous { get; set; }
         private readonly IdAnonymizer _anonymizer = new();
         private readonly Dictionary<ulong, string> _anonPlayerNames = [];
+        private Dictionary<ulong, ulong>? _uploadIds;
+        private ulong _uploadBase;
+
+        internal void SetUploadIds(ulong seed)
+        {
+            _uploadIds = [];
+            _uploadBase = seed | (1UL << 63);
+        }
 
         public void Dispose()
         {
@@ -118,7 +126,19 @@ public sealed class ReplayRecorder : IDisposable
 
         public Output EmitContentID(ulong contentID)
         {
-            if (Anonymous)
+            if (_uploadIds != null && Anonymous)
+            {
+                if (contentID != 0)
+                {
+                    if (!_uploadIds.TryGetValue(contentID, out var mapped))
+                    {
+                        mapped = _uploadBase ^ (ulong)_uploadIds.Count;
+                        _uploadIds.Add(contentID, mapped);
+                    }
+                    contentID = mapped;
+                }
+            }
+            else if (Anonymous)
             {
                 contentID = _anonymizer.Hide(contentID);
             }
@@ -694,19 +714,39 @@ public sealed class ReplayRecorder : IDisposable
             var absQpc = !_hasFirstFrame || qpc < _lastQpc;
             byte flags = 0;
             if (pf.GaugePayload.Low != _lastGauge.Low)
+            {
                 flags |= 1 << 0;
+            }
+
             if (pf.GaugePayload.High != _lastGauge.High)
+            {
                 flags |= 1 << 1;
+            }
+
             if (!_hasFirstFrame || pf.Frame.Index != _lastFrameIndex + 1)
+            {
                 flags |= 1 << 2;
+            }
+
             if (durRaw != dur)
+            {
                 flags |= 1 << 3;
+            }
+
             if (pf.Frame.TickSpeedMultiplier != 1f)
+            {
                 flags |= 1 << 4;
+            }
+
             if (pf.CameraAzimuth != _lastAzimuth)
+            {
                 flags |= 1 << 5;
+            }
+
             if (absQpc)
+            {
                 flags |= 1 << 6;
+            }
 
             _dest.Write((byte)ReplayOpCode.FrameStart);
             _dest.Write(flags);
@@ -720,17 +760,34 @@ public sealed class ReplayRecorder : IDisposable
             }
             _dest.Write(dur);
             if ((flags & (1 << 0)) != 0)
+            {
                 _dest.Write(pf.GaugePayload.Low);
+            }
+
             if ((flags & (1 << 1)) != 0)
+            {
                 _dest.Write(pf.GaugePayload.High);
+            }
+
             if ((flags & (1 << 2)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, pf.Frame.Index);
+            }
+
             if ((flags & (1 << 3)) != 0)
+            {
                 _dest.Write(durRaw);
+            }
+
             if ((flags & (1 << 4)) != 0)
+            {
                 _dest.Write(pf.Frame.TickSpeedMultiplier);
+            }
+
             if ((flags & (1 << 5)) != 0)
+            {
                 _dest.Write(pf.CameraAzimuth.Rad);
+            }
 
             if (!_hasFirstFrame)
             {
@@ -784,9 +841,14 @@ public sealed class ReplayRecorder : IDisposable
                 var distSqMm = (long)dx * dx + (long)dy * dy + (long)dz * dz;
                 var drWrap = dr;
                 if (drWrap > 3142)
+                {
                     drWrap -= 6283;
+                }
                 else if (drWrap < -3142)
+                {
                     drWrap += 6283;
+                }
+
                 if (distSqMm < 10_000 && Math.Abs(drWrap) < 50)
                 {
                     _deferredMove[id] = pos;
@@ -849,24 +911,47 @@ public sealed class ReplayRecorder : IDisposable
         {
             byte mask = 0;
             if (dx != 0)
+            {
                 mask |= 1 << 0;
+            }
+
             if (dy != 0)
+            {
                 mask |= 1 << 1;
+            }
+
             if (dz != 0)
+            {
                 mask |= 1 << 2;
+            }
+
             if (dr != 0)
+            {
                 mask |= 1 << 3;
+            }
+
             _dest.Write((byte)ReplayOpCode.ActorMove);
             ReplayBinaryCodec.WriteCompactActorId(_dest, id);
             _dest.Write(mask);
             if (dx != 0)
+            {
                 ReplayBinaryCodec.WriteVarSInt(_dest, dx);
+            }
+
             if (dy != 0)
+            {
                 ReplayBinaryCodec.WriteVarSInt(_dest, dy);
+            }
+
             if (dz != 0)
+            {
                 ReplayBinaryCodec.WriteVarSInt(_dest, dz);
+            }
+
             if (dr != 0)
+            {
                 ReplayBinaryCodec.WriteVarSInt(_dest, dr);
+            }
         }
 
         private void WriteHPMP(ActorState.OpHPMP op)
@@ -875,29 +960,58 @@ public sealed class ReplayRecorder : IDisposable
             ref readonly var cur = ref op.HPMP;
             byte mask = 0;
             if (cur.CurHP != prev.CurHP)
+            {
                 mask |= 1 << 0;
+            }
+
             if (cur.MaxHP != prev.MaxHP)
+            {
                 mask |= 1 << 1;
+            }
+
             if (cur.Shield != prev.Shield)
+            {
                 mask |= 1 << 2;
+            }
+
             if (cur.CurMP != prev.CurMP)
+            {
                 mask |= 1 << 3;
+            }
+
             if (cur.MaxMP != prev.MaxMP)
+            {
                 mask |= 1 << 4;
+            }
 
             _dest.Write((byte)ReplayOpCode.ActorHPMP);
             ReplayBinaryCodec.WriteCompactActorId(_dest, op.InstanceID);
             _dest.Write(mask);
             if ((mask & (1 << 0)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, cur.CurHP);
+            }
+
             if ((mask & (1 << 1)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, cur.MaxHP);
+            }
+
             if ((mask & (1 << 2)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, cur.Shield);
+            }
+
             if ((mask & (1 << 3)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, cur.CurMP);
+            }
+
             if ((mask & (1 << 4)) != 0)
+            {
                 ReplayBinaryCodec.WriteVarUInt(_dest, cur.MaxMP);
+            }
+
             _lastHPMP[op.InstanceID] = cur;
         }
 
@@ -977,7 +1091,9 @@ public sealed class ReplayRecorder : IDisposable
         BrotliStream? brotli = null;
         try
         {
-            rawFile = new FileStream(LogPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+            if (File.Exists(LogPath))
+                LogPath = Path.Combine(targetDirectory.FullName, $"{Guid.NewGuid():N}_{Path.GetFileName(LogPath)}");
+            rawFile = new FileStream(LogPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             switch (format)
             {
                 case ReplayLogFormat.BinaryCompressed:
@@ -1042,11 +1158,23 @@ public sealed class ReplayRecorder : IDisposable
         }
     }
 
+    internal void WriteSummary(ReplaySummary summary)
+    {
+        _logger.FlushPending();
+        _logger.StartEntry(_ws.CurrentTime);
+        _logger.EmitFourCC("META"u8).Emit(System.Text.Json.JsonSerializer.Serialize(summary));
+        _logger.EndEntry();
+    }
+
+    internal void Flush() => _logger.Flush();
+
+    internal void SetUploadIds(ulong seed) => _logger.SetUploadIds(seed);
+
     public void Dispose()
     {
         _subscription.Dispose();
-        _logger.FlushPending();
-        _logger.Dispose();
+        try { _logger.FlushPending(); }
+        finally { _logger.Dispose(); }
     }
 
     private unsafe void WriteHeader(Stream stream, FourCC magic)

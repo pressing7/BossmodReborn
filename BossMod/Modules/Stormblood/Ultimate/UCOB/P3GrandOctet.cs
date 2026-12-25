@@ -249,7 +249,9 @@ sealed class P3GrandOctet(BossModule module) : Components.GenericAOEs(module)
     private void InitIfReady()
     {
         if (_nael == null || Twintania == null || _baha == null)
+        {
             return;
+        }
 
         // at this point NextCasters should contain 5 drakes, order is not yet known
         var center = Arena.Center;
@@ -328,7 +330,7 @@ sealed class P3GrandOctetTower : Components.CastTowers
     {
         EnableHints = false;
         _octet = module.FindComponent<P3GrandOctet>();
-        var assignments = Service.Config.Get<UCOBConfig>().P3QuickmarchTrioAssignments.Resolve(Raid);
+        var assignments = Service.Config.Get<UCOBConfig>().QuickmarchTrioAssignments.Resolve(Raid);
         var count = assignments.Count;
         for (var i = 0; i < count; ++i)
         {

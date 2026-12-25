@@ -45,6 +45,9 @@ public enum AID : uint
     Prey = 10093, // Boss->player, no cast, single-target
     ArmAndHammer = 10092, // Boss->player, 4.0s cast, single-target
     DiffractiveLaserAirForce = 10047, // AirForce->self, 3.0s cast, range 60+R 90-degree cone
+    AuraCannon = 10087, // Dadaluma->self, 3.0s cast, range 60+R width 10 rect
+    DeepDarkness = 10687, // Bibliotaph->self, 4.0s cast, range 82 circle
+    MagicBurst = 10688, // Bibliotaph->self, 4.0s cast, range 15 circle
 }
 
 public enum IconID : uint
@@ -60,6 +63,9 @@ sealed class Wallop(BossModule module) : Components.SimpleAOEs(module, (uint)AID
 sealed class MagitekRay(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagitekRay, new AOEShapeRect(44.2f, 3));
 sealed class AirForceLaser(BossModule module) : Components.SimpleAOEs(module, (uint)AID.DiffractiveLaserAirForce, new AOEShapeCone(63.5f, 45.Degrees()));
 sealed class ArmAndHammer(BossModule module) : Components.SingleTargetCast(module, (uint)AID.ArmAndHammer);
+sealed class AuraCannon(BossModule module) : Components.SimpleAOEs(module, (uint)AID.AuraCannon, new AOEShapeRect(62.7f, 5f));
+sealed class DeepDarkness(BossModule module) : Components.RaidwideCast(module, (uint)AID.DeepDarkness);
+sealed class MagicBurst(BossModule module) : Components.SimpleAOEs(module, (uint)AID.MagicBurst, 15f);
 sealed class Shockwave(BossModule module) : Components.SimpleKnockbacks(module, (uint)AID.Shockwave, 20, shape: new AOEShapeCircle(60));
 
 sealed class Missiles(BossModule module) : Components.GenericAOEs(module, (uint)AID.Explosion)
@@ -77,7 +83,9 @@ sealed class Missiles(BossModule module) : Components.GenericAOEs(module, (uint)
         {
             var missile = missiles[i];
             if (missile.IsDead)
+            {
                 continue;
+            }
 
             _aoes.Add(new(Body, missile.Position, activation: now));
             _aoes.Add(new(Lane, missile.Position, missile.Rotation, now));
@@ -96,7 +104,9 @@ sealed class ChainCannon(BossModule module) : Components.GenericAOEs(module, (ui
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.ChainCannon)
+        {
             _aoes.Add(new(Shape, spell.TargetXZ, activation: WorldState.FutureTime(2.5f)));
+        }
     }
 
     public override void Update()
@@ -105,7 +115,9 @@ sealed class ChainCannon(BossModule module) : Components.GenericAOEs(module, (ui
         for (var i = _aoes.Count - 1; i >= 0; --i)
         {
             if (_aoes[i].Activation <= now)
+            {
                 _aoes.RemoveAt(i);
+            }
         }
     }
 }
@@ -119,19 +131,25 @@ sealed class PreyMarker(BossModule module) : BossComponent(module)
     public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
     {
         if (iconID == (uint)IconID.Prey && actor == Raid.Player())
+        {
             _until = WorldState.FutureTime(5.2f);
+        }
     }
 
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if (spell.Action.ID == (uint)AID.Prey)
+        {
             _until = default;
+        }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_until > WorldState.CurrentTime)
+        {
             hints.Add("Prey. Incoming damage and dot.");
+        }
     }
 }
 
@@ -148,7 +166,9 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
         {
             var p = party[i];
             if (p != exclude && !p.IsDead && p.Position.InCircle(pos, Radius))
+            {
                 ++count;
+            }
         }
         return count;
     }
@@ -157,11 +177,16 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
     {
         var pads = Pads();
         if (pads.Count == 0)
+        {
             return;
+        }
+
         for (var i = 0; i < pads.Count; ++i)
         {
             if (actor.Position.InCircle(pads[i].Position, Radius))
+            {
                 return;
+            }
         }
         hints.Add(hint);
     }
@@ -173,7 +198,10 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
         {
             var pad = pads[i];
             if (!actor.Position.InCircle(pad.Position, Radius))
+            {
                 continue;
+            }
+
             if (CountInside(pad.Position, actor) < need)
             {
                 hints.GoalZones.Add(AIHints.GoalSingleTarget(pad.Position, Radius, 10f));
@@ -187,7 +215,10 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
         {
             var pad = pads[i];
             if (CountInside(pad.Position, null) >= need)
+            {
                 continue;
+            }
+
             var dist = (pad.Position - actor.Position).LengthSq();
             if (dist < bestDist)
             {
@@ -196,7 +227,9 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
             }
         }
         if (best is WPos pos)
+        {
             hints.GoalZones.Add(AIHints.GoalSingleTarget(pos, Radius, 10f));
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -217,7 +250,9 @@ class SoakPads(BossModule module, uint oid, int need, string hint) : BossCompone
         for (var i = 0; i < actors.Count; ++i)
         {
             if (!actors[i].IsDead)
+            {
                 _pads.Add(actors[i]);
+            }
         }
         return _pads;
     }
@@ -233,7 +268,9 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
     public override void OnActorCreated(Actor actor)
     {
         if (actor.OID == (uint)OID.DemonPad)
+        {
             _pads.Add(actor.Position);
+        }
     }
 
     public override void OnActorDestroyed(Actor actor)
@@ -243,7 +280,9 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
             for (var i = _pads.Count - 1; i >= 0; --i)
             {
                 if (_pads[i].AlmostEqual(actor.Position, 0.5f))
+                {
                     _pads.RemoveAt(i);
+                }
             }
         }
     }
@@ -251,11 +290,16 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
         if (_pads.Count == 0)
+        {
             return;
+        }
+
         for (var i = 0; i < _pads.Count; ++i)
         {
             if (actor.Position.InCircle(_pads[i], SoakerRadius))
+            {
                 return;
+            }
         }
         hints.Add("Seal the pad");
     }
@@ -263,7 +307,9 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         if (_pads.Count == 0)
+        {
             return;
+        }
 
         WPos? best = null;
         var bestCount = -1;
@@ -276,7 +322,9 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
             {
                 var p = party[j];
                 if (p != actor && !p.IsDead && p.Position.InCircle(pad, SoakerRadius))
+                {
                     ++count;
+                }
             }
             if (count < Need && count > bestCount)
             {
@@ -286,13 +334,17 @@ sealed class DemonPads(BossModule module) : BossComponent(module)
         }
 
         if (best is WPos pos)
+        {
             hints.AddForbiddenZone(new SDInvertedCircle(pos, SoakerRadius));
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         for (var i = 0; i < _pads.Count; ++i)
+        {
             Arena.ZoneCircleOutline(_pads[i], Radius, Colors.Safe, 2f);
+        }
     }
 }
 
@@ -307,7 +359,10 @@ sealed class Bombs(BossModule module) : BossComponent(module)
     public override void OnActorEAnim(Actor actor, uint state)
     {
         if (actor.OID != (uint)OID.Bomb)
+        {
             return;
+        }
+
         switch (state)
         {
             case 0x00104000: // E = defuse, W = bomb
@@ -329,12 +384,17 @@ sealed class Bombs(BossModule module) : BossComponent(module)
     {
         var bombs = Live();
         if (bombs.Count == 0)
+        {
             return;
+        }
+
         for (var i = 0; i < bombs.Count; ++i)
         {
             var b = bombs[i];
             if (_brightX.TryGetValue(b.InstanceID, out var x) && actor.Position.InCircle(Wire(b, x), Radius))
+            {
                 return;
+            }
         }
         hints.Add("Defuse the brighter wire");
     }
@@ -365,7 +425,9 @@ sealed class Bombs(BossModule module) : BossComponent(module)
             }
         }
         if (goal is WPos spot)
+        {
             hints.GoalZones.Add(AIHints.GoalSingleTarget(spot, 1f, 10f));
+        }
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
@@ -396,7 +458,9 @@ sealed class Bombs(BossModule module) : BossComponent(module)
         for (var i = 0; i < bombs.Count; ++i)
         {
             if (!bombs[i].IsDead)
+            {
                 _live.Add(bombs[i]);
+            }
         }
         return _live;
     }
@@ -417,6 +481,9 @@ sealed class O7NGuardianStates : StateMachineBuilder
             .ActivateOnEnter<MagitekRay>()
             .ActivateOnEnter<AirForceLaser>()
             .ActivateOnEnter<ArmAndHammer>()
+            .ActivateOnEnter<AuraCannon>()
+            .ActivateOnEnter<DeepDarkness>()
+            .ActivateOnEnter<MagicBurst>()
             .ActivateOnEnter<Shockwave>()
             .ActivateOnEnter<Missiles>()
             .ActivateOnEnter<ChainCannon>()
@@ -428,5 +495,5 @@ sealed class O7NGuardianStates : StateMachineBuilder
     }
 }
 
-[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 288, NameID = 7107)]
+[ModuleInfo(BossModuleInfo.Maturity.Contributed, Contributors = "croizat (ported from upstream and modified by The Combat Reborn Team - LTS)", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 288, NameID = 7107)]
 public sealed class O7NGuardian(WorldState ws, Actor primary) : BossModule(ws, primary, new(0, 0), new ArenaBoundsSquare(20));

@@ -5,6 +5,21 @@ static partial class Program
 {
     private static void Omega()
     {
+        // World and In Line statuses can arrive in either order with different deadlines.
+        var timing = new BossModule();
+        var worlds = new P5OmegaNearDistantWorld(timing);
+        var firstNear = timing.Raid.Actors[1];
+        var secondFar = timing.Raid.Actors[2];
+        var world = new ActorStatus { ID=(uint)SID.HelloNearWorld, ExpireAt=timing.WorldState.FutureTime(35) };
+        worlds.OnStatusGain(firstNear,ref world);
+        OmegaStatus(worlds,firstNear,SID.InLine1);
+        OmegaStatus(worlds,secondFar,SID.InLine2);
+        var farStatus = new ActorStatus { ID=(uint)SID.HelloDistantWorld, ExpireAt=timing.WorldState.FutureTime(50) };
+        worlds.OnStatusGain(secondFar,ref farStatus);
+        worlds.ShowFirst();
+        Check(worlds.Activation==world.ExpireAt, "First world uses its own expiration");
+        worlds.ShowSecond();
+        Check(worlds.Activation==farStatus.ExpireAt, "Second world falls back to distant expiration when near is pending");
         OmegaPlayerSigns();
         for(int heading=0;heading<16;++heading)foreach(bool right in new[]{false,true})
         for(int near=0;near<8;++near)for(int far=0;far<8;++far)
