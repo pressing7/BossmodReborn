@@ -3,6 +3,105 @@
 sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module, minimumDistance: 16f, activationDelay: 28d, tetherIDBad: (uint)TetherID.Far, tetherIDGood: (uint)TetherID.Safe)
 {
     public bool Active => CurrentBaits.Count != 0;
+    private bool _placing = true;
+    private (BitMask Players, int Waymark) _correction;
+    private DateTime _showAt;
+
+    public override void Update()
+    {
+        base.Update();
+        var next = _placing && CurrentBaits.Count >= 2 ? CheckSides() : default;
+        if (next != _correction)
+        {
+            _correction = next;
+            // Let people pass through a side without flashing a swap. Clear old hints immediately.
+            _showAt = WorldState.FutureTime(0.5d);
+        }
+    }
+
+    public override void OnActorEAnim(Actor actor, uint state)
+    {
+        if (state == (uint)STATE.FirstState && actor.OID == (uint)OID.BlueSphere)
+        {
+            _placing = false;
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action.ID == (uint)AID.AquaBall1)
+        {
+            _placing = false; // Also stop if the first crack wasn't recorded.
+        }
+    }
+
+    // The two spreads must be on opposite sides. Either orientation is valid.
+    private (BitMask Players, int Waymark) CheckSides()
+    {
+        BitMask all = default, atTwo = default, spreads = default, group = default;
+        foreach (var bait in CurrentBaits)
+        {
+            var a = bait.Source;
+            var b = bait.Target;
+            var left = Raid.FindSlot(a.InstanceID);
+            var right = Raid.FindSlot(b.InstanceID);
+            if (left < 0 || right < 0 || left == right || a.IsDeadOrDestroyed || b.IsDeadOrDestroyed)
+            {
+                return default;
+            }
+            if (all[left] && all[right])
+            {
+                continue; // Both directions of the same tether.
+            }
+            if (all[left] || all[right] || !TrySide(a, out var aTwo) || !TrySide(b, out var bTwo))
+            {
+                return default;
+            }
+
+            var aSpread = a.FindStatus(SID.HydrobulletTarget) != null;
+            var bSpread = b.FindStatus(SID.HydrobulletTarget) != null;
+            // The status names describe the unsafe distance, not the required one.
+            var together = a.FindStatus(SID.FarShoreShackles) != null || b.FindStatus(SID.FarShoreShackles) != null;
+            var apart = a.FindStatus(SID.NearShoreShackles) != null || b.FindStatus(SID.NearShoreShackles) != null;
+            if (aSpread == bSpread || together == apart)
+            {
+                return default;
+            }
+
+            var first = all.None();
+            all.Set(left);
+            all.Set(right);
+            atTwo[left] = aTwo;
+            atTwo[right] = bTwo;
+            spreads.Set(aSpread ? left : right);
+            group[aSpread ? left : right] = first;
+            group[aSpread ? right : left] = first == together;
+        }
+        if (all.NumSetBits() != 4)
+        {
+            return default;
+        }
+        var wrong = group ^ atTwo;
+        if (wrong.NumSetBits() == 3)
+        {
+            wrong ^= all;
+        }
+        if (wrong.NumSetBits() == 1)
+        {
+            return (wrong, (wrong & atTwo).Any() ? 4 : 2);
+        }
+        // No unique swap: warn overlapping spreads, but don't send both to the other side.
+        return (spreads & atTwo).NumSetBits() == 1 ? default : (spreads, 0);
+    }
+
+    private bool TrySide(Actor actor, out bool atTwo)
+    {
+        var offset = actor.Position - Arena.Center;
+        atTwo = offset.X > 1f && offset.Z < -1f;
+        return atTwo || offset.X < -1f && offset.Z > 1f;
+    }
+
+    private bool ShowCorrection(int slot) => _placing && _correction.Players[slot] && WorldState.CurrentTime >= _showAt;
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
@@ -67,6 +166,11 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
         if (FindBait(pc, out var partner, out var tetherID))
         {
             Arena.AddLine(pc.Position, partner.Position, tetherID == (uint)TetherID.Safe ? Colors.Safe : Colors.Danger);
+            if (ShowCorrection(pcSlot) && _correction.Waymark != 0)
+            {
+                var direction = _correction.Waymark == 2 ? new WDir(8f, -8f) : new WDir(-8f, 8f);
+                Arena.ZoneCircleOutline(Arena.Center + direction, 0.7f, Colors.Safe, 2f);
+            }
         }
     }
 
@@ -85,15 +189,26 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
     {
-        if (CurrentBaits.Count <= 1 || !FindBait(actor, out _, out var tetherID))
+        if (CurrentBaits.Count <= 1 || !FindBait(actor, out var partner, out var tetherID))
         {
             return;
         }
+        if (ShowCorrection(slot))
+        {
+            hints.Add(_correction.Waymark switch
+            {
+                2 => "물 사슬: 2번 쪽으로 이동!",
+                4 => "물 사슬: 4번 쪽으로 이동!",
+                _ => "산개 대상이 같은 쪽! 2번과 4번에 한 명씩"
+            });
+            return;
+        }
+        if (_correction.Waymark != 0 && ShowCorrection(Raid.FindSlot(partner.InstanceID)))
+        {
+            return; // The other end is already being told to cross.
+        }
         switch (tetherID)
         {
-            case (uint)TetherID.Safe:
-                hints.Add("Tether distance is correct", false);
-                break;
             case (uint)TetherID.Far:
                 hints.Add("Move closer to tether partner!");
                 break;
@@ -134,7 +249,8 @@ sealed class SeaShackles(BossModule module) : Components.StretchTetherDuo(module
     }
 }
 
-sealed class HydrobulletStack(BossModule module) : Components.UniformStackSpread(module, 15f, default, 2, 2)
+// One marked player per side. Mixed tethers can put one player on one side and three on the other.
+sealed class HydrobulletStack(BossModule module) : Components.UniformStackSpread(module, 15f, default, 1, 3)
 {
     public override void OnStatusGain(Actor actor, ref ActorStatus status)
     {
