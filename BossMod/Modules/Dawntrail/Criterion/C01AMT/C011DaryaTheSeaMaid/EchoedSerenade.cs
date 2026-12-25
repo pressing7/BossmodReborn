@@ -170,7 +170,7 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
     {
         if (wave[0].Shape == Familiars.Rect)
         {
-            // Four tile centers in this quadrant, excluding the middle row and column.
+            // Locate the safe tile in the assigned quadrant using this wave's actual lanes.
             for (var dx = 16; dx >= 8; dx -= 8)
             {
                 for (var dz = 16; dz >= 8; dz -= 8)
@@ -178,7 +178,9 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
                     var tile = center + new WDir(x * dx, z * dz);
                     if (IsClear(wave, tile))
                     {
-                        return tile;
+                        // Aim 1y into that tile from the (12, 12) corner, checking the final spot too.
+                        var spot = center + new WDir(x * (dx == 16 ? 13 : 11), z * (dz == 16 ? 13 : 11));
+                        return IsClear(wave, spot) ? spot : tile;
                     }
                 }
             }
