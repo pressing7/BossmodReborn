@@ -41,4 +41,20 @@ public sealed class C011DaryaTheSeaMaid(WorldState ws, Actor primary) : BossModu
     public static readonly WPos ArenaCenter = new(375f, 530f);
 
     public static WPos TileCenter(WPos position) => ArenaCenter + ((position - ArenaCenter) / 8f).Rounded() * 8f;
+
+    // D1/D2 default to melee/ranged. With two of the same role, use assigned numbers, never local party order.
+    internal static Role AssignedRole(PartyState party, Role[] roles, int slot)
+    {
+        var role = roles[slot];
+        if (role is not (Role.Melee or Role.Ranged) || Array.IndexOf(roles, role) == Array.LastIndexOf(roles, role))
+        {
+            return role;
+        }
+        return Service.Config.Get<PartyRolesConfig>()[party.Members[slot].ContentId] switch
+        {
+            PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1 => Role.Melee,
+            PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2 => Role.Ranged,
+            _ => Role.None
+        };
+    }
 }

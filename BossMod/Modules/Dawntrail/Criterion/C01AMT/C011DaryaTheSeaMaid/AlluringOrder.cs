@@ -124,16 +124,7 @@ sealed class SwimmingInTheAir(BossModule module) : Components.GenericAOEs(module
 
         // Only T and D1 swap if both stacks are on supports or both on DPS.
         var swap = (_roles[a] is Role.Tank or Role.Healer) == (_roles[b] is Role.Tank or Role.Healer);
-        var role = _roles[slot];
-        if (swap && role is Role.Melee or Role.Ranged && Array.IndexOf(_roles, role) != Array.LastIndexOf(_roles, role))
-        {
-            role = Service.Config.Get<PartyRolesConfig>()[Raid.Members[slot].ContentId] switch
-            {
-                PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1 => Role.Melee,
-                PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2 => Role.Ranged,
-                _ => Role.None
-            };
-        }
+        var role = swap ? C011DaryaTheSeaMaid.AssignedRole(Raid, _roles, slot) : _roles[slot];
         return role switch
         {
             Role.Healer => 0,

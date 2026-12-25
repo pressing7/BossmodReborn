@@ -140,22 +140,11 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
 
     private WPos?[] AssignPositions(ReadOnlySpan<AOEInstance> wave)
     {
-        var config = Service.Config.Get<PartyRolesConfig>();
-        var roles = config.EffectiveRolePerSlot(Raid);
+        var roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(Raid);
         var positions = new WPos?[PartyState.MaxPartySize];
         for (var slot = 0; slot < roles.Length; ++slot)
         {
-            var role = roles[slot];
-            if (role is Role.Melee or Role.Ranged && Array.IndexOf(roles, role) != Array.LastIndexOf(roles, role))
-            {
-                // Two melee or two ranged: use the assigned DPS numbers instead of local party order.
-                role = config[Raid.Members[slot].ContentId] switch
-                {
-                    PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1 => Role.Melee,
-                    PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2 => Role.Ranged,
-                    _ => Role.None
-                };
-            }
+            var role = C011DaryaTheSeaMaid.AssignedRole(Raid, roles, slot);
             if (role != Role.None)
             {
                 var x = role is Role.Tank or Role.Healer ? -1 : 1;
