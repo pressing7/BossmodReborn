@@ -55,7 +55,37 @@ sealed class WheelOfFireflight(BossModule module) : Components.GenericAOEs(modul
 
 sealed class Kindling(BossModule module) : Components.UniformStackSpread(module, 6f, 6f)
 {
+    private readonly WheelOfFireflight _wheel = module.FindComponent<WheelOfFireflight>()!;
+    private readonly WheelRectStart _lines = module.FindComponent<WheelRectStart>()!;
+    private readonly Role[] _roles = PariGuide.Roles(module.Raid);
     public int NumCasts;
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (Stacks.Count == 0 && Spreads.Count == 0)
+            return;
+        var aoes = _wheel.ActiveAOEs(pcSlot, pc);
+        var role = PariGuide.At(_roles, pcSlot);
+        if (aoes.Length != 4 || role == Role.None)
+            return;
+
+        var dir = PariGuide.SafeQuadrant(Arena.Center, 15f, aoes);
+        if (dir == default)
+            return;
+
+        // Keep clear of the initial lines until they disappear, then spread into the full tile.
+        var edge = _lines.Casters.Count != 0 ? 12.75f : 11f;
+        var pos = Arena.Center + dir * (PariGuide.Inner(role) ? edge : 19f);
+        if (Spreads.Count != 0 && role is Role.Melee or Role.Ranged)
+        {
+            var left = dir.OrthoL();
+            pos = Arena.Center + dir * ((19f + edge) * 0.5f) + left * ((19f - edge) * (role == Role.Melee ? 0.5f : -0.5f));
+        }
+
+        if (PariGuide.Clear(pos, aoes) && PariGuide.Clear(pos, _lines.ActiveAOEs(pcSlot, pc)))
+            Arena.ZoneCircleOutline(pos, 0.7f, Colors.Safe, 2f);
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {

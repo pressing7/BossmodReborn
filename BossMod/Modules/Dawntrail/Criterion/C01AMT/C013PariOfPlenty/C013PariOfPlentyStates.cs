@@ -27,11 +27,11 @@ sealed class C013PariOfPlentyStates : StateMachineBuilder
     private void Fireflight1(uint id, float delay)
     {
         Cast(id, AID.HeatBurst, delay, 5f, "Raidwide")
+            .ActivateOnEnter<FireflightPath>()
             .ActivateOnEnter<HeatBurst>()
             .DeactivateOnExit<HeatBurst>();
 
         CastStartMulti(id + 0x10u, _fireflight, 10.1f)
-            .ActivateOnEnter<FireflightPath>()
             .ActivateOnEnter<FireflightRectStart>()
             .ActivateOnEnter<EmberPyre>()
             .ActivateOnEnter<SunCirclet>();
@@ -144,9 +144,9 @@ sealed class C013PariOfPlentyStates : StateMachineBuilder
 
     private void Doubling(uint id, float delay)
     {
-        Cast(id, AID.Doubling, delay, 3f);
+        Cast(id, AID.Doubling, delay, 3f)
+            .ActivateOnEnter<Doubling>();
         Targetable(id + 0x10u, false, 4.1f, "Boss disappears")
-            .ActivateOnEnter<Doubling>()
             .ActivateOnEnter<FableflightRectStart>()
             .ActivateOnEnter<FableflightTether>()
             .ActivateOnEnter<CarpetRideBaited>();
@@ -198,6 +198,8 @@ sealed class C013PariOfPlentyStates : StateMachineBuilder
             .ActivateOnEnter<SpurningFlamesPreEnrage>()
             .DeactivateOnExit<SpurningFlamesPreEnrage>();
 
-        Cast(id + 0x100u, AID.ScouringScornEnrageCast, 3.2f, 7f, "Enrage");
+        Cast(id + 0x100u, AID.ScouringScornEnrageCast, 3.2f, 7f, "Enrage")
+            .ActivateOnEnter<ScouringScornEnrage>()
+            .DeactivateOnExit<ScouringScornEnrage>();
     }
 }

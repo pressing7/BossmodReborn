@@ -109,6 +109,7 @@ sealed class ChillingGleam(BossModule module) : Components.GenericAOEs(module, (
     private Actor? _gem;
     private Actor? _carpet;
     private int _numMoves;
+    public WPos? Landing { get; private set; }
     private DateTime _activation;
     private BitMask _immolation;
 
@@ -123,7 +124,7 @@ sealed class ChillingGleam(BossModule module) : Components.GenericAOEs(module, (
         var inside = _aoe[0].Check(actor.Position);
         if (_immolation[slot])
         {
-            hints.Add("Get hit by ice cross!", !inside);
+            hints.Add("얼음 십자에 맞기!", !inside);
         }
         else if (inside)
         {
@@ -166,6 +167,7 @@ sealed class ChillingGleam(BossModule module) : Components.GenericAOEs(module, (
                 if (caster == _carpet && ++_numMoves == 3)
                 {
                     var pos = spell.TargetXZ;
+                    Landing = pos;
                     _aoe = [new(BurningGleam.Cross, pos, default, _activation)];
                     _aoeInverted = [new(_inverted, pos, default, _activation, Colors.SafeFromAOE)];
                 }
@@ -318,6 +320,8 @@ sealed class ParisCurseSolver(BossModule module) : Components.GenericAOEs(module
     private Actor? _blueCrystalTracker;
     private float _blueCrystalTrackerDistance = float.MaxValue;
     private SafeHalf _safeHalf;
+    private bool _unravel;
+    private WPos? _solvedAt;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => (uint)slot < PartyState.MaxPartySize && _assigned[slot] is { } assigned ? assigned : _candidates;
 
@@ -343,10 +347,7 @@ sealed class ParisCurseSolver(BossModule module) : Components.GenericAOEs(module
         switch (spell.Action.ID)
         {
             case (uint)AID.Unravel:
-                if (_candidates.Length == 0)
-                {
-                    Solve();
-                }
+                _unravel = true;
                 break;
             case (uint)AID.BurningGleam:
                 _redCrystals.Add(caster);
@@ -360,6 +361,23 @@ sealed class ParisCurseSolver(BossModule module) : Components.GenericAOEs(module
         }
     }
 
+    public override void Update()
+    {
+        if (!_unravel || _safeHalf == SafeHalf.Unknown || _redCrystals.Count != 2)
+            return;
+
+        // CarpetDash carries the actual destination, even if the actor hasn't moved there yet.
+        var ice = Module.FindComponent<ChillingGleam>();
+        if (ice == null)
+            return;
+        var blue = ice.Landing ?? _blueCrystalTracker?.Position;
+        if (blue is { } pos && (_solvedAt == null || !_solvedAt.Value.AlmostEqual(pos, 1f)))
+        {
+            _solvedAt = pos;
+            Solve(pos);
+        }
+    }
+
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         var dir = new WDir(1f, default);
@@ -368,15 +386,22 @@ sealed class ParisCurseSolver(BossModule module) : Components.GenericAOEs(module
         {
             Arena.AddRect(_grid.GridToWorld(i), dir, half, half, half, 0xFFFFFFFFu, 2f);
         }
+        if ((uint)pcSlot < PartyState.MaxPartySize && _assigned[pcSlot] is { Length: 1 } assigned)
+        {
+            // A diagonal tile is only half safe. Step into the open half, away from the cleave.
+            var sign = _safeHalf == SafeHalf.South ? 1f : -1f;
+            var offset = (assigned[0].Origin - Arena.Center) * sign;
+            var inset = new WDir(offset.X < -10f ? 0f : 3f, offset.Z < -10f ? 0f : 3f);
+            Arena.ZoneCircleOutline(assigned[0].Origin + inset * sign, 0.7f, Colors.Safe, 2f);
+        }
     }
 
-    private void Solve()
+    private void Solve(WPos blue)
     {
-        if (_blueCrystalTracker == null)
-        {
-            return;
-        }
-        _grid.MarkTiles(_cross, _blueCrystalTracker.Position, default, GridMap.TileType.B);
+        Array.Clear(_assigned);
+        Array.Clear(_grid.Tiles);
+        _candidates = [];
+        _grid.MarkTiles(_cross, blue, default, GridMap.TileType.B);
         var numRed = _redCrystals.Count;
         for (var i = 0; i < numRed; ++i)
         {
@@ -413,128 +438,69 @@ sealed class ParisCurseSolver(BossModule module) : Components.GenericAOEs(module
 
     private void Assign(int[] spot, DateTime now)
     {
-        var north = _safeHalf == SafeHalf.South ? Math.Min(spot[0], Math.Min(spot[1], spot[2])) : Math.Max(spot[0], Math.Max(spot[1], spot[2]));
-        int otherA = -1, otherB = -1;
-        for (var i = 0; i < 3; ++i)
-        {
-            if (spot[i] != north)
-            {
-                if (otherA < 0)
-                {
-                    otherA = spot[i];
-                }
-                else
-                {
-                    otherB = spot[i];
-                }
-            }
-        }
-        if (otherB < 0)
-        {
-            return;
-        }
-        var second = _safeHalf == SafeHalf.North ? Math.Min(otherA, otherB) : Math.Max(otherA, otherB);
-        var third = otherA == second ? otherB : otherA;
+        // GridMap returns [ice, ice, empty]. Read the line from SW to NE for a
+        // safe SE half; turn it 180 degrees for a safe NW half.
+        var (first, second, empty) = (spot[0], spot[1], spot[2]);
+        static int Order(int tile) => tile / Dimension - tile % Dimension;
+        if ((Order(first) < Order(second)) == (_safeHalf == SafeHalf.South))
+            (first, second) = (second, first);
 
-        Span<int> ordered = [north, second, third];
-        Span<int> blueTiles = stackalloc int[3];
-        var numBlue = 0;
-        var emptyTile = -1;
-        for (var i = 0; i < 3; ++i)
-        {
-            if (_grid.Tiles[ordered[i]] == GridMap.TileType.B)
-            {
-                blueTiles[numBlue++] = ordered[i];
-            }
-            else if (_grid.Tiles[ordered[i]] == GridMap.TileType.E)
-            {
-                emptyTile = ordered[i];
-            }
-        }
-        if (numBlue != 2 || emptyTile < 0)
-        {
-            return;
-        }
-
-        var roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(Raid);
         var party = Raid.WithSlot(false, true, true);
-        var len = party.Length;
-        var seenRoles = 0;
-        for (var i = 0; i < len; ++i)
-        {
-            var priority = RolePriority(roles[party[i].Item1]);
-            if (priority >= 0)
-            {
-                seenRoles |= 1 << priority;
-            }
-        }
-        if (seenRoles != 0b1111)
-        {
+        if (party.Length != 4)
             return;
-        }
 
-        Span<int> fireSlots = stackalloc int[PartyState.MaxPartySize];
-        Span<int> firePriorities = stackalloc int[PartyState.MaxPartySize];
-        var numFire = 0;
-        var spreadSlot = -1;
-        for (var i = 0; i < len; ++i)
+        var roles = PariGuide.Roles(Raid);
+        BitMask fire = default, spread = default;
+        var prioritySlot = -1;
+        var priority = int.MaxValue;
+        foreach (var (slot, player) in party)
         {
-            var (slot, player) = party[i];
-            if (slot >= PartyState.MaxPartySize)
-            {
-                continue;
-            }
+            if ((uint)slot >= PartyState.MaxPartySize)
+                return;
+            if (player.FindStatus((uint)SID.CurseOfSolitude) != null)
+                spread.Set(slot);
             if (player.FindStatus((uint)SID.CurseOfImmolation) == null)
-            {
-                _assigned[slot] = [new(_cell, _grid.GridToWorld(emptyTile), default, now, Colors.SafeFromAOE, false)];
                 continue;
-            }
-            var priority = RolePriority(roles[slot]);
-            var index = numFire++;
-            while (index > 0 && firePriorities[index - 1] > priority)
+
+            fire.Set(slot);
+            var order = roles[slot] switch
             {
-                fireSlots[index] = fireSlots[index - 1];
-                firePriorities[index] = firePriorities[index - 1];
-                --index;
-            }
-            fireSlots[index] = slot;
-            firePriorities[index] = priority;
-        }
-        for (var i = 0; i < numFire; ++i)
-        {
-            if (Raid[fireSlots[i]]?.FindStatus((uint)SID.CurseOfSolitude) != null)
+                Role.Tank => 0,
+                Role.Healer => 1,
+                Role.Melee => 2,
+                Role.Ranged => 3,
+                _ => int.MaxValue
+            };
+            if (order < priority)
             {
-                spreadSlot = fireSlots[i];
-                break;
+                priority = order;
+                prioritySlot = slot;
             }
         }
 
-        for (var i = 0; i < numFire; ++i)
+        // Don't split a stack or fill an ice tile until the two spreads are known.
+        if (spread.NumSetBits() != 2)
+            return;
+        switch (fire.NumSetBits())
         {
-            var slot = fireSlots[i];
-            int tile;
-            if (numFire == 2)
-            {
-                tile = blueTiles[i];
-            }
-            else if (numFire == 3 && spreadSlot >= 0)
-            {
-                tile = slot == spreadSlot ? blueTiles[1] : blueTiles[0];
-            }
-            else
-            {
-                continue;
-            }
+            case 2:
+                if (fire != spread || prioritySlot < 0)
+                    return;
+                break;
+            case 3:
+                var solo = fire & spread;
+                if (solo.NumSetBits() != 1)
+                    return;
+                prioritySlot = solo.LowestSetBit();
+                break;
+            default:
+                return;
+        }
+
+        foreach (var (slot, _) in party)
+        {
+            var tile = !fire[slot] ? empty : slot == prioritySlot ? first : second;
             _assigned[slot] = [new(_cell, _grid.GridToWorld(tile), default, now, Colors.SafeFromAOE, false)];
         }
     }
-
-    private static int RolePriority(Role r) => r switch
-    {
-        Role.Tank => 0,
-        Role.Melee => 1,
-        Role.Ranged => 2,
-        Role.Healer => 3,
-        _ => -1
-    };
 }

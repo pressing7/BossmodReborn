@@ -5,9 +5,35 @@ sealed class ParisCurseRaidwide(BossModule module) : Components.RaidwideCast(mod
 sealed class SpurningFlames(BossModule module) : Components.RaidwideCast(module, (uint)AID.SpurningFlames);
 sealed class SpurningFlamesPreEnrage(BossModule module) : Components.RaidwideCast(module, (uint)AID.SpurningFlamesPreEnrage);
 sealed class ScouringScorn(BossModule module) : Components.RaidwideCast(module, (uint)AID.ScouringScorn);
+sealed class ScouringScornEnrage(BossModule module) : Components.RaidwideCast(module, (uint)AID.ScouringScornEnrageCast);
 sealed class FireOfVictory(BossModule module) : Components.BaitAwayCast(module, (uint)AID.FireOfVictory, 4f, true, true, true, AIHints.PredictedDamageType.Tankbuster);
 sealed class SunCirclet(BossModule module) : Components.CastCounter(module, (uint)AID.SunCirclet);
-sealed class KindledFlameStack(BossModule module) : Components.StackWithIcon(module, (uint)IconID.Stack, (uint)AID.KindledFlame2, 6f, 5.2d);
+sealed class KindledFlameStack(BossModule module) : Components.StackWithIcon(module, (uint)IconID.Stack, (uint)AID.KindledFlame2, 6f, 5.2d, 2, 2)
+{
+    private readonly Role[] _roles = PariGuide.Roles(module.Raid);
+    private readonly BurningGleam _gems = module.FindComponent<BurningGleam>()!;
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (Stacks.Count != 2 || _gems.Casters.Count != 3)
+            return;
+
+        var role = PariGuide.At(_roles, pcSlot);
+        var a = PariGuide.At(_roles, Raid.FindSlot(Stacks[0].Target.InstanceID));
+        var b = PariGuide.At(_roles, Raid.FindSlot(Stacks[1].Target.InstanceID));
+        if (role == Role.None || a == Role.None || b == Role.None || a == b)
+            return;
+
+        // Split the two stack markers: T+D1 / H+D2 normally, DPS / supports if both are in one pair.
+        var inner = PariGuide.Inner(a) == PariGuide.Inner(b) ? role is Role.Melee or Role.Ranged : PariGuide.Inner(role);
+        var aoes = _gems.ActiveAOEs(pcSlot, pc);
+        var dir = PariGuide.SafeQuadrant(Arena.Center, 5f, aoes);
+        var spot = Arena.Center + dir * (inner ? 1.5f : 8.5f);
+        if (dir != default && PariGuide.Clear(spot, aoes))
+            Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+    }
+}
 
 sealed class FireflightRectStart(BossModule module) : Components.SimpleAOEGroups(module, [(uint)AID.FireflightByEmberlightRight, (uint)AID.FireflightByEmberlightLeft,
     (uint)AID.FireflightByPyrelightRight, (uint)AID.FireflightByPyrelightLeft], RectStart.Shape);
