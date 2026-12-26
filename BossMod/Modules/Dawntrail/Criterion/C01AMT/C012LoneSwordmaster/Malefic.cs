@@ -587,7 +587,26 @@ sealed class WillOfTheUnderworldSmallFast(BossModule module) : Components.Generi
     private int _numSpawned;
     public bool Risky = true;
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectAOEs(slot, false);
+
+    // Keep the full telegraph and AI behavior, but don't warn for intentional hits.
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (!Risky)
+        {
+            return;
+        }
+        foreach (ref readonly var aoe in CollectAOEs(slot, true))
+        {
+            if (aoe.Check(actor.Position))
+            {
+                hints.Add(WarningText);
+                return;
+            }
+        }
+    }
+
+    private ReadOnlySpan<AOEInstance> CollectAOEs(int slot, bool warningsOnly)
     {
         var count = Math.Min(_casters.Count, 4);
         if (count == 0)
@@ -600,12 +619,13 @@ sealed class WillOfTheUnderworldSmallFast(BossModule module) : Components.Generi
         for (var i = 0; i < count; ++i)
         {
             var (caster, activation) = _casters[i];
-            if (_tethersAt < activation)
+            var weaknesses = _tethersAt < activation ? sides | predicted : sides;
+            var danger = weaknesses.Matches(SideHelpers.FromAngle(caster.Rotation + 180f.Degrees()));
+            if (warningsOnly && sides != Side.None && !danger)
             {
-                sides |= predicted;
+                continue;
             }
-            var color = sides.Matches(SideHelpers.FromAngle(caster.Rotation + 180f.Degrees())) ? Colors.Danger : default;
-            _aoes.Add(new(_rect, caster.Position, caster.Rotation, activation, color, Risky));
+            _aoes.Add(new(_rect, caster.Position, caster.Rotation, activation, danger ? Colors.Danger : default, Risky));
         }
         return CollectionsMarshal.AsSpan(_aoes);
     }
