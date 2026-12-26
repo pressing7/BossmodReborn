@@ -7,12 +7,33 @@ sealed class FourLongNightsSide(BossModule module) : Components.GenericAOEs(modu
     private static readonly int[] _rotateR = [1, 2, 3, 0];
     private static readonly int[] _invert = [2, 3, 0, 1];
     private static readonly Angle[] _angles = [180f.Degrees(), 90f.Degrees(), default, -90f.Degrees()];
-    private static readonly string[] _names = ["N", "E", "S", "W"];
+    private static readonly string[] _names = ["남", "서", "북", "동"];
     private readonly List<AOEInstance> _aoes = [];
     private readonly List<int> _sides = [];
     private string _hint = "";
     private int _prev;
     private DateTime _start;
+    private readonly BurningGleamSlow? _gems = module.FindComponent<BurningGleamSlow>();
+    public float WaitX { get; private set; }
+    public float SafeZ => _sides.Count == 0 ? 0f : _sides[0] == 0 ? 1f : -1f;
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        // Charmed Flight resolves one cleave and two crosses per wave.
+        // Do not combine a leftover cross with one from the next wave.
+        if (_gems == null || SafeZ == 0f || _gems.NumCasts != 2 * NumCasts)
+            return;
+        var crosses = _gems.ActiveAOEs(pcSlot, pc);
+        if (crosses.Length != 2)
+            return;
+
+        var west = Arena.Center + new WDir(-2.75f, SafeZ * 2.75f);
+        var east = Arena.Center + new WDir(2.75f, SafeZ * 2.75f);
+        var westSafe = PariGuide.Clear(west, crosses);
+        var eastSafe = PariGuide.Clear(east, crosses);
+        if (westSafe != eastSafe)
+            Arena.ZoneCircleOutline(westSafe ? west : east, 0.7f, Colors.Safe, 2f);
+    }
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _aoes.Count != 0 ? CollectionsMarshal.AsSpan(_aoes)[..1] : [];
 
@@ -30,6 +51,7 @@ sealed class FourLongNightsSide(BossModule module) : Components.GenericAOEs(modu
         {
             case (uint)AID.FireflightFourLongNightsE:
             case (uint)AID.FireflightFourLongNightsW:
+                WaitX = spell.Action.ID == (uint)AID.FireflightFourLongNightsE ? -1f : 1f;
                 SetStart(Module.CastFinishAt(spell, 2.2d));
                 break;
             case (uint)AID.CharmdFlightFourNightsE:
@@ -104,12 +126,12 @@ sealed class FourLongNightsSide(BossModule module) : Components.GenericAOEs(modu
             _hint = "";
             return;
         }
-        var sb = new StringBuilder("Side: ");
+        var sb = new StringBuilder("안전: ");
         for (var i = 0; i < count; ++i)
         {
             if (i != 0)
             {
-                sb.Append(", ");
+                sb.Append(_sides[i - 1] == _sides[i] ? " → 유지 " : " → 이동 ");
             }
             sb.Append(_names[_sides[i]]);
         }
@@ -119,7 +141,11 @@ sealed class FourLongNightsSide(BossModule module) : Components.GenericAOEs(modu
 
 sealed class FourLongNightsBait(BossModule module) : Components.UniformStackSpread(module, 3f, 3f, 3)
 {
-    private readonly List<(bool Close, DateTime Activation)> _baits = [];
+    private readonly FourLongNightsSide _side = module.FindComponent<FourLongNightsSide>()!;
+    private readonly Role[] _roles = PariGuide.Roles(module.Raid);
+    private readonly List<(bool Close, Role Assigned, DateTime Activation)> _baits = [];
+    private int _close;
+    private int _far;
     private string _hint = "";
     private DateTime _start;
     public int NumStacks;
@@ -145,7 +171,9 @@ sealed class FourLongNightsBait(BossModule module) : Components.UniformStackSpre
     {
         if (status.ID == (uint)SID.WitchHunt && status.Extra is 0x3F4 or 0x3F5)
         {
-            _baits.Add((status.Extra == 0x3F4, _start.AddSeconds(3d * (_baits.Count + NumSpreads))));
+            var close = status.Extra == 0x3F4;
+            var assigned = close ? (++_close == 1 ? Role.Tank : Role.Melee) : (++_far == 1 ? Role.Healer : Role.Ranged);
+            _baits.Add((close, assigned, _start.AddSeconds(3d * (_baits.Count + NumSpreads))));
             UpdateHint();
         }
     }
@@ -197,9 +225,23 @@ sealed class FourLongNightsBait(BossModule module) : Components.UniformStackSpre
                 farthest = p;
             }
         }
-        var (close, activation) = _baits[0];
+        var (close, _, activation) = _baits[0];
         AddSpread(close ? closest : farthest, activation);
         AddStack(close ? farthest : closest, activation);
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        var role = PariGuide.At(_roles, pcSlot);
+        if (_side.WaitX == 0f || role == Role.None || NumSpreads != NumStacks || NumSpreads != _side.NumCasts || NumSpreads >= 4)
+            return;
+
+        var x = 6.25f;
+        var z = _side.SafeZ * 1.5f;
+        if (_baits.Count != 0 && _baits[0].Assigned == role && z != 0f)
+            x = _baits[0].Close ? 0.75f : 11.5f;
+        Arena.ZoneCircleOutline(Arena.Center + new WDir(_side.WaitX * x, z), 0.7f, Colors.Safe, 2f);
     }
 
     private void Advance()
@@ -219,14 +261,20 @@ sealed class FourLongNightsBait(BossModule module) : Components.UniformStackSpre
             _hint = "";
             return;
         }
-        var sb = new StringBuilder("Bait: ");
+        var sb = new StringBuilder("유도: ");
         for (var i = 0; i < count; ++i)
         {
             if (i != 0)
             {
                 sb.Append(", ");
             }
-            sb.Append(_baits[i].Close ? "Close" : "Far");
+            sb.Append(_baits[i].Assigned switch
+            {
+                Role.Tank => "가까이 탱커",
+                Role.Melee => "가까이 D1",
+                Role.Healer => "멀리 힐러",
+                _ => "멀리 D2"
+            });
         }
         _hint = sb.ToString();
     }

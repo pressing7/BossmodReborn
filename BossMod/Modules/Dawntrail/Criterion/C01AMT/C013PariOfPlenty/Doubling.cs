@@ -2,186 +2,113 @@
 
 sealed class Doubling(BossModule module) : Components.CastTowers(module, (uint)AID.Explosion, 4f)
 {
-    private enum RoleDirection { North, East, South, West }
-
-    private static readonly WPos _southPos = new(-759.988f, -785.093f);
-    private static readonly WPos _westPos = new(-779.885f, -804.986f);
-    private static readonly WPos _eastPos = new(-740.095f, -805f);
-    private static readonly WPos _northPos = new(-760f, -824.9f);
-
-    private readonly List<(ulong Player, RoleDirection Direction)> _tetheredRoles = [];
-    private readonly List<ulong> _eastPlayers = [];
-    private readonly List<ulong> _priorityPlayers = [];
-    private readonly List<Tower> _eastTowers = [];
-    private readonly List<Tower> _westTowers = [];
-    private int _side;
-    private bool _towerWave1;
+    private readonly Role[] _roles = PariGuide.Roles(module.Raid);
+    private bool? _northGoesEast;
+    private int _finished;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         base.OnCastStarted(caster, spell);
-        switch (spell.Action.ID)
-        {
-            case (uint)AID.FableflightLeftFast:
-            case (uint)AID.FableflightLeftSlow:
-                if (caster.Position.AlmostEqual(_northPos, 1f))
-                {
-                    _side = 1;
-                }
-                break;
-            case (uint)AID.FableflightRightFast:
-            case (uint)AID.FableflightRightSlow:
-                if (caster.Position.AlmostEqual(_northPos, 1f))
-                {
-                    _side = 2;
-                }
-                break;
-            case (uint)AID.Explosion:
-                SortTowerOrder();
-                break;
-        }
+        if (caster.Position.Z > Arena.Center.Z - 18f)
+            return;
+
+        if (spell.Action.ID is (uint)AID.FableflightLeftFast or (uint)AID.FableflightLeftSlow)
+            _northGoesEast = true;
+        else if (spell.Action.ID is (uint)AID.FableflightRightFast or (uint)AID.FableflightRightSlow)
+            _northGoesEast = false;
     }
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
         base.OnCastFinished(caster, spell);
-        if (spell.Action.ID == (uint)AID.Explosion)
-        {
-            if (!_towerWave1)
-            {
-                _towerWave1 = true;
-                _priorityPlayers.RemoveRange(0, Math.Min(2, _priorityPlayers.Count));
-            }
-            SortTowerOrder();
-        }
-    }
-
-    public override void OnTethered(Actor source, in ActorTetherInfo tether)
-    {
-        if (tether.ID != (uint)TetherID.Generic || _tetheredRoles.Count >= 4)
-        {
-            return;
-        }
-        var position = source.Position;
-        RoleDirection direction;
-        if (position.AlmostEqual(_northPos, 1f))
-        {
-            direction = RoleDirection.North;
-        }
-        else if (position.AlmostEqual(_eastPos, 1f))
-        {
-            direction = RoleDirection.East;
-        }
-        else if (position.AlmostEqual(_westPos, 1f))
-        {
-            direction = RoleDirection.West;
-        }
-        else if (position.AlmostEqual(_southPos, 1f))
-        {
-            direction = RoleDirection.South;
-        }
-        else
-        {
-            return;
-        }
-
-        var target = tether.Target;
-        var count = _tetheredRoles.Count;
-        for (var i = 0; i < count; ++i)
-        {
-            if (_tetheredRoles[i].Player == target)
-            {
-                return;
-            }
-        }
-        _tetheredRoles.Add((target, direction));
-
-        if (_tetheredRoles.Count == 4)
-        {
-            for (var i = 0; i < 4; ++i)
-            {
-                var (player, role) = _tetheredRoles[i];
-                var westSide = _side == 1 ? role is RoleDirection.West or RoleDirection.South : role is RoleDirection.North or RoleDirection.West;
-                if (!westSide)
-                {
-                    _eastPlayers.Add(player);
-                }
-            }
-        }
-    }
-
-    public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
-    {
-        if (iconID == (uint)IconID.Rug)
-        {
-            _priorityPlayers.Add(targetID);
-        }
+        if (spell.Action.ID == WatchedAction)
+            ++_finished;
     }
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        var count = Math.Min(Towers.Count, 4);
-        if (count == 0)
+        var tethers = Module.FindComponent<FableflightTether>();
+        if (Towers.Count == 0)
         {
+            if (_finished != 0 || tethers?.Origin(pcSlot) != null)
+                return;
+            var dir = PariGuide.At(_roles, pcSlot) switch
+            {
+                Role.Tank => new WDir(0f, -1f),
+                Role.Melee => new WDir(1f, 0f),
+                Role.Ranged => new WDir(0f, 1f),
+                Role.Healer => new WDir(-1f, 0f),
+                _ => default
+            };
+            if (dir != default)
+                Arena.ZoneCircleOutline(Arena.Center + dir * 5f, 0.7f, Colors.Safe, 2f);
             return;
         }
-        var id = pc.InstanceID;
-        var numPriority = Math.Min(_priorityPlayers.Count, 2);
-        var priority = false;
-        for (var i = 0; i < numPriority; ++i)
+
+        // The second set starts casting before the first has finished.
+        var wave = CollectionsMarshal.AsSpan(Towers)[..Math.Min(Towers.Count, 4 - _finished % 4)];
+        var assigned = tethers == null ? -1 : AssignedTower(pcSlot, tethers, wave);
+        for (var i = 0; i < wave.Length; ++i)
         {
-            if (_priorityPlayers[i] == id)
+            ref readonly var tower = ref wave[i];
+            var color = assigned < 0 ? Colors.Object : i == assigned ? Colors.Safe : Colors.Danger;
+            tower.Shape.Outline(Arena, tower.Position, tower.Rotation, color, 2f);
+            if (i == assigned)
+                Arena.ZoneCircleOutline(tower.Position, 0.7f, Colors.Safe, 2f);
+        }
+    }
+
+    private bool East(WPos clone)
+    {
+        var dir = clone - Arena.Center;
+        return Math.Abs(dir.X) > Math.Abs(dir.Z) ? dir.X > 0f : (dir.Z < 0f) == _northGoesEast;
+    }
+
+    private int AssignedTower(int slot, FableflightTether tethers, ReadOnlySpan<Tower> wave)
+    {
+        if (wave.Length != 4 || !_northGoesEast.HasValue || tethers.Origin(slot) is not { } source)
+            return -1;
+
+        // Match by the real tether, independent of the order of icons, casts and tethers.
+        var east = East(source);
+        var partner = -1;
+        for (var i = 0; i < PartyState.MaxPartySize; ++i)
+        {
+            if (i != slot && tethers.Origin(i) is { } other && East(other) == east)
             {
-                priority = true;
-                break;
+                if (partner >= 0)
+                    return -1;
+                partner = i;
             }
         }
-        var list = _eastPlayers.Contains(id) ? _eastTowers : _westTowers;
-        var targetId = list.Count >= 2 ? list[priority ? 0 : 1].ActorID : 0ul;
+        if (partner < 0)
+            return -1;
 
-        var towers = CollectionsMarshal.AsSpan(Towers);
-        for (var i = 0; i < count; ++i)
-        {
-            ref var tower = ref towers[i];
-            tower.Shape.Outline(Arena, tower.Position, tower.Rotation, tower.ActorID == targetId ? Colors.Safe : Colors.Danger, 2f);
-        }
-    }
+        var own = tethers.Resolve(slot);
+        var otherTime = tethers.Resolve(partner);
+        if (own == default || otherTime == default || Math.Abs((own - otherTime).TotalSeconds) < 3d)
+            return -1;
+        var bait = (own < otherTime) == (_finished < 4);
+        var origin = bait ? source : tethers.Origin(partner)!.Value;
 
-    private void SortTowerOrder()
-    {
-        _eastTowers.Clear();
-        _westTowers.Clear();
-        var centerX = Arena.Center.X;
-        var count = Towers.Count;
-        for (var i = 0; i < count; ++i)
+        // The active bait takes the tower nearest its clone, the partner takes the other.
+        var a = -1;
+        var b = -1;
+        for (var i = 0; i < wave.Length; ++i)
         {
-            var tower = Towers[i];
-            (tower.Position.X > centerX ? _eastTowers : _westTowers).Add(tower);
+            if ((wave[i].Position.X > Arena.Center.X) != east)
+                continue;
+            if (a < 0)
+                a = i;
+            else if (b < 0)
+                b = i;
+            else
+                return -1;
         }
-        if (_eastTowers.Count > 1)
-        {
-            _eastTowers.Sort((a, b) => TowerOrder(a, true).CompareTo(TowerOrder(b, true)));
-        }
-        if (_westTowers.Count > 1)
-        {
-            _westTowers.Sort((a, b) => TowerOrder(a, false).CompareTo(TowerOrder(b, false)));
-        }
-    }
-
-    private float TowerOrder(in Tower tower, bool east)
-    {
-        var angle = Angle.FromDirection(tower.Position - Arena.Center);
-        var startAngle = east == (_side == 1) ? 180f.Degrees() : default;
-        var difference = startAngle.DistanceToAngle(angle).Rad;
-        if (_side == 1)
-        {
-            difference = -difference;
-        }
-        if (difference < 0f)
-        {
-            difference += MathF.Tau;
-        }
-        return difference;
+        if (b < 0)
+            return -1;
+        var nearerA = (wave[a].Position - origin).LengthSq() < (wave[b].Position - origin).LengthSq();
+        return bait == nearerA ? a : b;
     }
 }
 
@@ -236,6 +163,11 @@ sealed class FableflightTether(BossModule module) : Components.GenericBaitAway(m
     private readonly List<Bait> _futureBaits = [];
     private bool _initialized;
 
+    // After the first dive the source actor is no longer at its starting wall.
+    private readonly WPos?[] _origins = new WPos?[PartyState.MaxPartySize];
+    public WPos? Origin(int slot) => (uint)slot < _origins.Length ? _origins[slot] : null;
+    public DateTime Resolve(int slot) => _resolve[slot];
+
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
     {
         if (tether.ID == (uint)TetherID.Generic)
@@ -244,6 +176,7 @@ sealed class FableflightTether(BossModule module) : Components.GenericBaitAway(m
             if ((uint)slot < PartyState.MaxPartySize)
             {
                 _sources[slot] = source;
+                _origins[slot] = source.Position;
                 Init();
             }
         }
