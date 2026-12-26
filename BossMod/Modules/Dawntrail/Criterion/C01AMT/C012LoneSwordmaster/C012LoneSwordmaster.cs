@@ -115,7 +115,7 @@ sealed class FromHeaven(BossModule module) : Components.UniformStackSpread(modul
 
 sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(module, centerAtTarget: true)
 {
-    public bool ShowOpeningSpots;
+    public bool ShowPositions;
     private static readonly AOEShapeDonut _donut = new(8f, 60f);
     private static readonly AOEShapeCircle _circle = new(8f);
     private Actor? _first;
@@ -174,7 +174,7 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         base.DrawArenaForeground(pcSlot, pc);
-        if (!ShowOpeningSpots || CurrentBaits.Count == 0 || pc.IsDead)
+        if (!ShowPositions || CurrentBaits.Count == 0 || pc.IsDead)
         {
             return;
         }
@@ -197,7 +197,7 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
             // Prey goes to A; the unmarked player only joins for two swords.
             if (fromHeaven.Stacks.Count != 0 || fromHeaven.IsSpreadTarget(pc))
             {
-                spot += new WDir(0f, -7f);
+                spot += EchoesBait.North;
             }
         }
         Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
@@ -299,6 +299,7 @@ sealed class LavaRect(BossModule module) : Components.GenericAOEs(module)
 
 sealed class EchoesBait(BossModule module) : BossComponent(module)
 {
+    internal static readonly WDir North = new(0f, -7f); // A
     private DateTime _activation;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -319,7 +320,7 @@ sealed class EchoesBait(BossModule module) : BossComponent(module)
     {
         if (_activation != default)
         {
-            hints.AddForbiddenZone(new SDInvertedCircle(Arena.Center, 1f), _activation);
+            hints.AddForbiddenZone(new SDInvertedCircle(Arena.Center + North, 1f), _activation);
         }
     }
 
@@ -328,6 +329,10 @@ sealed class EchoesBait(BossModule module) : BossComponent(module)
         if (_activation != default)
         {
             Arena.ZoneCircleOutline(pc.Position, 8f, Colors.Danger);
+            if (!pc.IsDead)
+            {
+                Arena.ZoneCircleOutline(Arena.Center + North, 0.7f, Colors.Safe, 2f);
+            }
         }
     }
 }
@@ -338,9 +343,31 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
     private static readonly AOEShapeCross _cross = new(40f, 4f);
     private readonly List<AOEInstance> _predicted = [];
     private AOEShape? _next;
+    private Components.SimpleAOEs? _actual;
     private bool _draw;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _draw ? CollectionsMarshal.AsSpan(_predicted) : [];
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        ReadOnlySpan<AOEInstance> aoes = _actual != null ? _actual.ActiveCasters : CollectionsMarshal.AsSpan(_predicted);
+        if (pc.IsDead || NumCasts != 0 || aoes.IsEmpty)
+        {
+            return;
+        }
+
+        // Wait at D until the circles resolve, then return to A or take the gap west of C.
+        var offset = !_draw ? new WDir(-7f, 0f) : aoes[0].Shape is AOEShapeCross ? new WDir(-6f, 7f) : EchoesBait.North;
+        var spot = Arena.Center + offset;
+        foreach (ref readonly var aoe in aoes)
+        {
+            if (_draw ? aoe.Check(spot) : spot.InCircle(aoe.Origin, 8f))
+            {
+                return;
+            }
+        }
+        Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -354,6 +381,7 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
                 break;
             case (uint)AID.EchoingEightAOE:
             case (uint)AID.EchoingOrbitAOE:
+                _actual = spell.Action.ID == (uint)AID.EchoingEightAOE ? Module.FindComponent<EchoingEight>() : Module.FindComponent<EchoingOrbit>();
                 _predicted.Clear();
                 _next = null;
                 break;
@@ -389,6 +417,49 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
 
 sealed class ResoundingSilence(BossModule module) : Components.SpreadFromIcon(module, (uint)IconID.Spread, (uint)AID.ResoundingSilenceSpread, 8f, 5d)
 {
+    private Role[]? _roles;
+
+    // Only Silent Eight uses the numbered corners, not the later lava spreads.
+    public void AssignCorners() => _roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(Raid);
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (_roles == null || (uint)pcSlot >= _roles.Length || pc.IsDead || NumFinishedSpreads != 0 || !IsSpreadTarget(pc))
+        {
+            return;
+        }
+
+        var role = _roles[pcSlot];
+        if (role is Role.Melee or Role.Ranged && Array.IndexOf(_roles, role) != Array.LastIndexOf(_roles, role))
+        {
+            // For two melee or two ranged use the assigned DPS number, never party list order.
+            role = Service.Config.Get<PartyRolesConfig>()[Raid.Members[pcSlot].ContentId] switch
+            {
+                PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1 => Role.Melee,
+                PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2 => Role.Ranged,
+                _ => Role.None
+            };
+        }
+        var (mark, offset) = role switch
+        {
+            Role.Tank => (Waymark.N1, new WDir(-13f, -13f)),
+            Role.Melee => (Waymark.N2, new WDir(13f, -13f)),
+            Role.Ranged => (Waymark.N3, new WDir(13f, 13f)),
+            Role.Healer => (Waymark.N4, new WDir(-13f, 13f)),
+            _ => (Waymark.Count, default)
+        };
+        if (mark != Waymark.Count)
+        {
+            var spot = Arena.Center + offset;
+            if (WorldState.Waymarks[mark] is { } position && new WPos(position).InCircle(spot, 3f))
+            {
+                spot = new WPos(position);
+            }
+            Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+        }
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);

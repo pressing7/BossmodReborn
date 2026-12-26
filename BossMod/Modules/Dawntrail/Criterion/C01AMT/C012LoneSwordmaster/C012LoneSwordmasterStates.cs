@@ -70,10 +70,11 @@ sealed class C012LoneSwordmasterStates : StateMachineBuilder
             .ActivateOnEnter<WaitingWounds>();
         ComponentCondition<WaitingWounds>(id + 0x101u, 1f, static w => w.NumCasts > 3, "Puddles 2");
 
-        FromHeaven(id + 0x200u, 1f, true);
+        FromHeaven(id + 0x200u, 1f, waitingWounds: true);
 
         Cast(id + 0x300u, AID.SilentEightCast, 1.1f, 4f)
             .ActivateOnEnter<ResoundingSilence>()
+            .ExecOnEnter<ResoundingSilence>(static s => s.AssignCorners())
             .ActivateOnEnter<EchoingEight>()
             .ActivateOnEnter<MawOfTheWolf>();
         ComponentCondition<ResoundingSilence>(id + 0x310u, 5f, static s => s.NumFinishedSpreads > 0, "Spreads")
@@ -213,12 +214,13 @@ sealed class C012LoneSwordmasterStates : StateMachineBuilder
     {
         CastStartMulti(id, _fromHeaven, delay)
             .ActivateOnEnter<HeavensConfluence>()
-            .ExecOnEnter<HeavensConfluence>(static c => c.ShowOpeningSpots = true, opening)
+            .ExecOnEnter<HeavensConfluence>(static c => c.ShowPositions = true, opening)
             .ActivateOnEnter<FromHeaven>();
         if (waitingWounds)
         {
             ComponentCondition<WaitingWounds>(id + 1u, default, static w => w.NumCasts > 6, "Puddles 3")
-                .DeactivateOnExit<WaitingWounds>();
+                .DeactivateOnExit<WaitingWounds>()
+                .ExecOnExit<HeavensConfluence>(static c => c.ShowPositions = true);
         }
         CastEnd(id + 2u, 5f);
 
