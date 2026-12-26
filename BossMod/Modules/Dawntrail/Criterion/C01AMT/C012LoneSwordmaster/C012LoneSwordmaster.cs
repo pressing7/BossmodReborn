@@ -116,6 +116,10 @@ sealed class FromHeaven(BossModule module) : Components.UniformStackSpread(modul
 sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(module, centerAtTarget: true)
 {
     public bool ShowPositions;
+    private readonly ResoundingSilencePuddle? _fire = module.FindComponent<ResoundingSilencePuddle>();
+    private WPos? _preySpot = module.Arena.Center + EchoesBait.North;
+    private WPos? _circleSpot = module.Arena.Center + new WDir(0f, 3f);
+    private bool _centerSafe = true;
     private static readonly AOEShapeDonut _donut = new(8f, 60f);
     private static readonly AOEShapeCircle _circle = new(8f);
     private Actor? _first;
@@ -158,6 +162,91 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
         }
     }
 
+    // Only the third From Heaven overlaps Silent Heat. Resolve once per frame for the whole party
+    // until the first hit, then keep the numbered players in place for the second hit.
+    public override void Update()
+    {
+        base.Update();
+        if (_fire == null || !_initialized || NumCasts != 0 || _first == null)
+        {
+            return;
+        }
+
+        var fire = _fire.ActiveAOEs(Raid.FindSlot(_first.InstanceID), _first);
+        var north = EchoesBait.North;
+        _preySpot = OpenSpot(Waymark.A, north, fire) ?? OpenSpot(Waymark.D, north.OrthoL(), fire) ?? OpenSpot(Waymark.C, -north, fire);
+        _centerSafe = ClearOfFire(Arena.Center, fire);
+        _circleSpot = null;
+        if (_preySpot is WPos prey)
+        {
+            var opposite = Arena.Center - (prey - Arena.Center).Normalized() * 3f;
+            if (ClearOfFire(opposite, fire))
+            {
+                _circleSpot = opposite;
+            }
+        }
+    }
+
+    private WPos? OpenSpot(Waymark mark, WDir fallback, ReadOnlySpan<Components.GenericAOEs.AOEInstance> fire)
+    {
+        // WaymarkState supplies positions, not marker sizes. Use a one-yalm footprint.
+        const float radius = 1f;
+        var center = Arena.Center + fallback;
+        if (WorldState.Waymarks[mark] is { } pos && new WPos(pos).InCircle(center, radius))
+        {
+            center = new WPos(pos);
+        }
+        if (ClearOfFire(center, fire))
+        {
+            return center;
+        }
+
+        // A covered center does not mean the whole mark is covered. Subtract all fire arcs.
+        var rim = new ArcList(center, radius);
+        foreach (ref readonly var puddle in fire)
+        {
+            if (puddle.Shape is not AOEShapeCircle circle)
+            {
+                continue;
+            }
+            if (center.InCircle(puddle.Origin, circle.Radius - radius))
+            {
+                return null;
+            }
+            rim.ForbidCircle(puddle.Origin, circle.Radius);
+        }
+        if (!center.InCircle(Arena.Center, _donut.InnerRadius - radius))
+        {
+            rim.ForbidInverseCircle(Arena.Center, _donut.InnerRadius);
+        }
+
+        WPos? best = null;
+        var widest = 0f;
+        foreach (var (start, end) in rim.Allowed(default))
+        {
+            var width = (end - start).Rad;
+            var spot = center + ((start + end) * 0.5f).ToDirection() * radius;
+            if (width > widest && ClearOfFire(spot, fire) && spot.InCircle(Arena.Center, _donut.InnerRadius))
+            {
+                widest = width;
+                best = spot;
+            }
+        }
+        return best;
+    }
+
+    private static bool ClearOfFire(WPos spot, ReadOnlySpan<Components.GenericAOEs.AOEInstance> fire)
+    {
+        foreach (ref readonly var puddle in fire)
+        {
+            if (puddle.Check(spot))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         base.DrawArenaBackground(pcSlot, pc);
@@ -180,12 +269,12 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
         }
 
         // Keep both numbered players in place even after the first bait is removed.
-        var spot = Arena.Center;
+        WPos? spot = _centerSafe ? Arena.Center : null;
         if (pc == _first || pc == _second)
         {
             if (pc == (_nearFirst ? _first : _second))
             {
-                spot += new WDir(0f, 3f); // circle south of B, donut on B
+                spot = _circleSpot;
             }
         }
         else
@@ -194,13 +283,16 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
             {
                 return;
             }
-            // Prey goes to A; the unmarked player only joins for two swords.
+            // Only two swords send the unmarked player to the same spot as Prey.
             if (fromHeaven.Stacks.Count != 0 || fromHeaven.IsSpreadTarget(pc))
             {
-                spot += EchoesBait.North;
+                spot = _preySpot;
             }
         }
-        Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+        if (spot is WPos safe)
+        {
+            Arena.ZoneCircleOutline(safe, 0.7f, Colors.Safe, 2f);
+        }
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)

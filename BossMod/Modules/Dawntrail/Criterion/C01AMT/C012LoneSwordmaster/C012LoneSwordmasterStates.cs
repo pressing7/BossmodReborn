@@ -27,7 +27,7 @@ sealed class C012LoneSwordmasterStates : StateMachineBuilder
     private void Malefic1(uint id, float delay)
     {
         SteelsbreathRelease(id, delay);
-        FromHeaven(id + 0x100u, 7.2f, opening: true);
+        FromHeaven(id + 0x100u, 7.2f);
 
         Cast(id + 0x200u, AID.MaleficQuartering, 2f, 3f)
             .ActivateOnEnter<Malefic>();
@@ -211,11 +211,11 @@ sealed class C012LoneSwordmasterStates : StateMachineBuilder
            .DeactivateOnExit<SteelsbreathRelease>();
     }
 
-    private void FromHeaven(uint id, float delay, bool waitingWounds = false, bool opening = false)
+    private void FromHeaven(uint id, float delay, bool waitingWounds = false)
     {
         CastStartMulti(id, _fromHeaven, delay)
             .ActivateOnEnter<HeavensConfluence>()
-            .ExecOnEnter<HeavensConfluence>(static c => c.ShowPositions = true, opening)
+            .ExecOnEnter<HeavensConfluence>(static c => c.ShowPositions = true, !waitingWounds)
             .ActivateOnEnter<FromHeaven>();
         if (waitingWounds)
         {
