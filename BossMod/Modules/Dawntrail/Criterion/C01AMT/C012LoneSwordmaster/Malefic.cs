@@ -718,20 +718,97 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
     private readonly Malefic _malefic = module.FindComponent<Malefic>()!;
     private readonly List<(Actor Caster, DateTime Predicted)> _casters = [];
     private readonly List<AOEInstance> _aoes = [];
-    private List<Actor>? _rocks;
+    private readonly List<Actor> _rocks = module.Enemies((uint)OID.Rock);
     private int _numSpawned;
     public bool Risky;
 
+    private Side SafeSide(int slot)
+    {
+        var open = Side.All ^ _malefic[slot];
+        return open is Side.N or Side.S or Side.E or Side.W ? open : Side.None;
+    }
+
+    // Use the same rock-clipped rectangles for the marker, warnings and map.
+    private static Side Hits(ReadOnlySpan<AOEInstance> aoes, WPos pos)
+    {
+        var hits = Side.None;
+        foreach (ref readonly var aoe in aoes)
+        {
+            if (aoe.Check(pos))
+            {
+                hits |= SideHelpers.FromAngle(aoe.Rotation + 180f.Degrees());
+            }
+        }
+        return hits;
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (Risky)
+        {
+            var hits = Hits(ActiveAOEs(slot, actor), actor.Position);
+            if (hits != Side.None && hits != SafeSide(slot))
+            {
+                hints.Add(WarningText);
+            }
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        // Wait for both cleaves and a full set of four blades. Never mix consecutive waves.
+        if (!Risky || pc.IsDead || _casters.Count < 4 || NumCasts % 4 != 0)
+        {
+            return;
+        }
+        var safe = SafeSide(pcSlot);
+        if (safe == Side.None)
+        {
+            return;
+        }
+
+        var aoes = ActiveAOEs(pcSlot, pc);
+        var perpendicular = safe.RotateL() | safe.RotateR();
+        for (var i = 0; i < 4; ++i)
+        {
+            var caster = _casters[i].Caster;
+            var dir = caster.Rotation.ToDirection();
+            if (!perpendicular.Matches(SideHelpers.FromDirection(-dir)) || BlockingRock(caster.Position, dir) is not Actor rock)
+            {
+                continue;
+            }
+
+            // Stay outside the 2.5y puddle, on the centerline of the rock's shadow.
+            var spot = rock.Position + dir * 4f;
+            if (Hits(aoes, spot) == safe)
+            {
+                Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+                return;
+            }
+        }
+    }
+
+    private Actor? BlockingRock(WPos origin, WDir dir)
+    {
+        foreach (var rock in _rocks)
+        {
+            if (!rock.IsDeadOrDestroyed && rock.Position.InRect(origin, dir, 40f, default, 10f))
+            {
+                return rock;
+            }
+        }
+        return null;
+    }
+
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
-        var count = Math.Min(_casters.Count, 4);
+        var count = Math.Min(_casters.Count, 4 - NumCasts % 4);
         if (count == 0)
         {
             return [];
         }
         _aoes.Clear();
         var sides = _malefic[slot];
-        var numRocks = _rocks?.Count ?? 0;
         const float rockR = SilentEightRock.RockRadius;
 
         for (var i = 0; i < count; ++i)
@@ -742,18 +819,7 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
 
             var dir = rot.ToDirection();
             var origin = c.Position;
-            Actor? hitRock = null;
-            for (var j = 0; j < numRocks; ++j)
-            {
-                var r = _rocks![j];
-                if (!r.IsDead && r.Position.InRect(origin, dir, 40f, default, 10f))
-                {
-                    hitRock = r;
-                    break;
-                }
-            }
-
-            if (hitRock == null)
+            if (BlockingRock(origin, dir) is not Actor hitRock)
             {
                 _aoes.Add(new(_full, origin, rot, activation, color, Risky));
                 continue;
@@ -782,7 +848,6 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
     {
         if (actor.OID == (uint)OID.ForceOfWillLarge)
         {
-            _rocks ??= Module.Enemies((uint)OID.Rock);
             _casters.Add((actor, WorldState.FutureTime(_numSpawned < 2 ? 8.7d : _numSpawned < 4 ? 6.8d : 7d)));
             ++_numSpawned;
         }
