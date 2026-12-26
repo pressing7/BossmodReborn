@@ -115,6 +115,7 @@ sealed class FromHeaven(BossModule module) : Components.UniformStackSpread(modul
 
 sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(module, centerAtTarget: true)
 {
+    public bool ShowOpeningSpots;
     private static readonly AOEShapeDonut _donut = new(8f, 60f);
     private static readonly AOEShapeCircle _circle = new(8f);
     private Actor? _first;
@@ -168,6 +169,38 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
                 _donut.Draw(Arena, pc.Position, default, Colors.AOE);
             }
         }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (!ShowOpeningSpots || CurrentBaits.Count == 0 || pc.IsDead)
+        {
+            return;
+        }
+
+        // Keep both numbered players in place even after the first bait is removed.
+        var spot = Arena.Center;
+        if (pc == _first || pc == _second)
+        {
+            if (pc == (_nearFirst ? _first : _second))
+            {
+                spot += new WDir(0f, 3f); // circle south of B, donut on B
+            }
+        }
+        else
+        {
+            if (Module.FindComponent<FromHeaven>() is not { Active: true } fromHeaven)
+            {
+                return;
+            }
+            // Prey goes to A; the unmarked player only joins for two swords.
+            if (fromHeaven.Stacks.Count != 0 || fromHeaven.IsSpreadTarget(pc))
+            {
+                spot += new WDir(0f, -7f);
+            }
+        }
+        Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
