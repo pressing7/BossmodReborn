@@ -115,6 +115,11 @@ sealed class FromHeaven(BossModule module) : Components.UniformStackSpread(modul
 
 sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(module, centerAtTarget: true)
 {
+    public bool ShowPositions;
+    private readonly ResoundingSilencePuddle? _fire = module.FindComponent<ResoundingSilencePuddle>();
+    private WPos? _preySpot = module.Arena.Center + EchoesBait.North;
+    private WPos? _circleSpot = module.Arena.Center + new WDir(0f, 3f);
+    private bool _centerSafe = true;
     private static readonly AOEShapeDonut _donut = new(8f, 60f);
     private static readonly AOEShapeCircle _circle = new(8f);
     private Actor? _first;
@@ -157,6 +162,91 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
         }
     }
 
+    // Only the third From Heaven overlaps Silent Heat. Resolve once per frame for the whole party
+    // until the first hit, then keep the numbered players in place for the second hit.
+    public override void Update()
+    {
+        base.Update();
+        if (_fire == null || !_initialized || NumCasts != 0 || _first == null)
+        {
+            return;
+        }
+
+        var fire = _fire.ActiveAOEs(Raid.FindSlot(_first.InstanceID), _first);
+        var north = EchoesBait.North;
+        _preySpot = OpenSpot(Waymark.A, north, fire) ?? OpenSpot(Waymark.D, north.OrthoL(), fire) ?? OpenSpot(Waymark.C, -north, fire);
+        _centerSafe = ClearOfFire(Arena.Center, fire);
+        _circleSpot = null;
+        if (_preySpot is WPos prey)
+        {
+            var opposite = Arena.Center - (prey - Arena.Center).Normalized() * 3f;
+            if (ClearOfFire(opposite, fire))
+            {
+                _circleSpot = opposite;
+            }
+        }
+    }
+
+    private WPos? OpenSpot(Waymark mark, WDir fallback, ReadOnlySpan<Components.GenericAOEs.AOEInstance> fire)
+    {
+        // WaymarkState supplies positions, not marker sizes. Use a one-yalm footprint.
+        const float radius = 1f;
+        var center = Arena.Center + fallback;
+        if (WorldState.Waymarks[mark] is { } pos && new WPos(pos).InCircle(center, radius))
+        {
+            center = new WPos(pos);
+        }
+        if (ClearOfFire(center, fire))
+        {
+            return center;
+        }
+
+        // A covered center does not mean the whole mark is covered. Subtract all fire arcs.
+        var rim = new ArcList(center, radius);
+        foreach (ref readonly var puddle in fire)
+        {
+            if (puddle.Shape is not AOEShapeCircle circle)
+            {
+                continue;
+            }
+            if (center.InCircle(puddle.Origin, circle.Radius - radius))
+            {
+                return null;
+            }
+            rim.ForbidCircle(puddle.Origin, circle.Radius);
+        }
+        if (!center.InCircle(Arena.Center, _donut.InnerRadius - radius))
+        {
+            rim.ForbidInverseCircle(Arena.Center, _donut.InnerRadius);
+        }
+
+        WPos? best = null;
+        var widest = 0f;
+        foreach (var (start, end) in rim.Allowed(default))
+        {
+            var width = (end - start).Rad;
+            var spot = center + ((start + end) * 0.5f).ToDirection() * radius;
+            if (width > widest && ClearOfFire(spot, fire) && spot.InCircle(Arena.Center, _donut.InnerRadius))
+            {
+                widest = width;
+                best = spot;
+            }
+        }
+        return best;
+    }
+
+    private static bool ClearOfFire(WPos spot, ReadOnlySpan<Components.GenericAOEs.AOEInstance> fire)
+    {
+        foreach (ref readonly var puddle in fire)
+        {
+            if (puddle.Check(spot))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public override void DrawArenaBackground(int pcSlot, Actor pc)
     {
         base.DrawArenaBackground(pcSlot, pc);
@@ -167,6 +257,41 @@ sealed class HeavensConfluence(BossModule module) : Components.GenericBaitAway(m
             {
                 _donut.Draw(Arena, pc.Position, default, Colors.AOE);
             }
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (!ShowPositions || CurrentBaits.Count == 0 || pc.IsDead)
+        {
+            return;
+        }
+
+        // Keep both numbered players in place even after the first bait is removed.
+        WPos? spot = _centerSafe ? Arena.Center : null;
+        if (pc == _first || pc == _second)
+        {
+            if (pc == (_nearFirst ? _first : _second))
+            {
+                spot = _circleSpot;
+            }
+        }
+        else
+        {
+            if (Module.FindComponent<FromHeaven>() is not { Active: true } fromHeaven)
+            {
+                return;
+            }
+            // Only two swords send the unmarked player to the same spot as Prey.
+            if (fromHeaven.Stacks.Count != 0 || fromHeaven.IsSpreadTarget(pc))
+            {
+                spot = _preySpot;
+            }
+        }
+        if (spot is WPos safe)
+        {
+            Arena.ZoneCircleOutline(safe, 0.7f, Colors.Safe, 2f);
         }
     }
 
@@ -266,6 +391,7 @@ sealed class LavaRect(BossModule module) : Components.GenericAOEs(module)
 
 sealed class EchoesBait(BossModule module) : BossComponent(module)
 {
+    internal static readonly WDir North = new(0f, -7f); // A
     private DateTime _activation;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
@@ -286,7 +412,7 @@ sealed class EchoesBait(BossModule module) : BossComponent(module)
     {
         if (_activation != default)
         {
-            hints.AddForbiddenZone(new SDInvertedCircle(Arena.Center, 1f), _activation);
+            hints.AddForbiddenZone(new SDInvertedCircle(Arena.Center + North, 1f), _activation);
         }
     }
 
@@ -295,6 +421,10 @@ sealed class EchoesBait(BossModule module) : BossComponent(module)
         if (_activation != default)
         {
             Arena.ZoneCircleOutline(pc.Position, 8f, Colors.Danger);
+            if (!pc.IsDead)
+            {
+                Arena.ZoneCircleOutline(Arena.Center + North, 0.7f, Colors.Safe, 2f);
+            }
         }
     }
 }
@@ -305,9 +435,31 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
     private static readonly AOEShapeCross _cross = new(40f, 4f);
     private readonly List<AOEInstance> _predicted = [];
     private AOEShape? _next;
+    private Components.SimpleAOEs? _actual;
     private bool _draw;
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => _draw ? CollectionsMarshal.AsSpan(_predicted) : [];
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        ReadOnlySpan<AOEInstance> aoes = _actual != null ? _actual.ActiveCasters : CollectionsMarshal.AsSpan(_predicted);
+        if (pc.IsDead || NumCasts != 0 || aoes.IsEmpty)
+        {
+            return;
+        }
+
+        // Wait at D until the circles resolve, then return to A or take the gap west of C.
+        var offset = !_draw ? new WDir(-7f, 0f) : aoes[0].Shape is AOEShapeCross ? new WDir(-6f, 7f) : EchoesBait.North;
+        var spot = Arena.Center + offset;
+        foreach (ref readonly var aoe in aoes)
+        {
+            if (_draw ? aoe.Check(spot) : spot.InCircle(aoe.Origin, 8f))
+            {
+                return;
+            }
+        }
+        Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -321,6 +473,7 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
                 break;
             case (uint)AID.EchoingEightAOE:
             case (uint)AID.EchoingOrbitAOE:
+                _actual = spell.Action.ID == (uint)AID.EchoingEightAOE ? Module.FindComponent<EchoingEight>() : Module.FindComponent<EchoingOrbit>();
                 _predicted.Clear();
                 _next = null;
                 break;
@@ -354,8 +507,59 @@ sealed class EchoPredict(BossModule module) : Components.GenericAOEs(module)
     }
 }
 
+static class SwordmasterCorners
+{
+    public static Role AssignedRole(PartyState raid, Role[] roles, int slot)
+    {
+        var role = roles[slot];
+        if (role is Role.Melee or Role.Ranged && Array.IndexOf(roles, role) != Array.LastIndexOf(roles, role))
+        {
+            // For two melee or two ranged use the assigned DPS number, never party list order.
+            role = Service.Config.Get<PartyRolesConfig>()[raid.Members[slot].ContentId] switch
+            {
+                PartyRolesConfig.Assignment.M1 or PartyRolesConfig.Assignment.R1 => Role.Melee,
+                PartyRolesConfig.Assignment.M2 or PartyRolesConfig.Assignment.R2 => Role.Ranged,
+                _ => Role.None
+            };
+        }
+        return role;
+    }
+
+    public static WPos Spot(WorldState ws, Waymark mark, WPos fallback)
+        => ws.Waymarks[mark] is { } pos && new WPos(pos).InCircle(fallback, 3f) ? new WPos(pos) : fallback;
+}
+
 sealed class ResoundingSilence(BossModule module) : Components.SpreadFromIcon(module, (uint)IconID.Spread, (uint)AID.ResoundingSilenceSpread, 8f, 5d)
 {
+    private Role[]? _roles;
+
+    // Only Silent Eight uses the numbered corners, not the later lava spreads.
+    public void AssignCorners() => _roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(Raid);
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (_roles == null || (uint)pcSlot >= _roles.Length || pc.IsDead || NumFinishedSpreads != 0 || !IsSpreadTarget(pc))
+        {
+            return;
+        }
+
+        var role = SwordmasterCorners.AssignedRole(Raid, _roles, pcSlot);
+        var (mark, offset) = role switch
+        {
+            Role.Tank => (Waymark.N1, new WDir(-13f, -13f)),
+            Role.Melee => (Waymark.N2, new WDir(13f, -13f)),
+            Role.Ranged => (Waymark.N3, new WDir(13f, 13f)),
+            Role.Healer => (Waymark.N4, new WDir(-13f, 13f)),
+            _ => (Waymark.Count, default)
+        };
+        if (mark != Waymark.Count)
+        {
+            var spot = SwordmasterCorners.Spot(WorldState, mark, Arena.Center + offset);
+            Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+        }
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
         base.AddAIHints(slot, actor, assignment, hints);
@@ -424,9 +628,28 @@ sealed class SilentEightRock(BossModule module) : BossComponent(module)
     private static readonly AOEShapeCross _crossExpanded = new(40f, 4f + RockRadius);
     private static readonly Angle _a45 = 45f.Degrees();
     private readonly List<Actor> _rocks = module.Enemies((uint)OID.Rock);
+    private readonly Role[] _roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(module.Raid);
+    private bool? _swap;
+    private bool _baited;
     private DateTime _activation;
 
     public bool RocksTargetable => _rocks.Exists(static rock => rock.IsTargetable);
+
+    public override void OnTethered(Actor source, in ActorTetherInfo tether)
+    {
+        if (tether.ID != (uint)TetherID.Chains || _swap != null)
+        {
+            return;
+        }
+        var a = Raid.FindSlot(source.InstanceID);
+        var b = Raid.FindSlot(tether.Target);
+        if ((uint)a >= _roles.Length || (uint)b >= _roles.Length || a == b || _roles[a] == Role.None || _roles[b] == Role.None)
+        {
+            return;
+        }
+        // Either pair determines both groups. Keep the assignment after the chains break.
+        _swap = (_roles[a] is Role.Tank or Role.Healer) == (_roles[b] is Role.Tank or Role.Healer);
+    }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -436,6 +659,7 @@ sealed class SilentEightRock(BossModule module) : BossComponent(module)
                 _activation = Module.CastFinishAt(spell);
                 break;
             case (uint)AID.EchoingHush:
+                _baited = true;
                 _activation = default;
                 break;
         }
@@ -443,6 +667,10 @@ sealed class SilentEightRock(BossModule module) : BossComponent(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
+        if (!_baited && !pc.IsDead && (uint)pcSlot < _roles.Length && Spot(pcSlot) is WPos spot)
+        {
+            Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+        }
         if (_activation == default || pc.OID != default)
         {
             return;
@@ -455,6 +683,49 @@ sealed class SilentEightRock(BossModule module) : BossComponent(module)
         {
             Arena.ZoneCircleOutline(_rocks[i].Position, RockRadius, Colors.Object);
         }
+    }
+
+    private WPos? Spot(int slot)
+    {
+        var role = _roles[slot];
+        if (role == Role.None)
+        {
+            return null;
+        }
+        var north = role is Role.Tank or Role.Healer;
+        if (_swap == null)
+        {
+            return Arena.Center + EchoesBait.North * (north ? 0.5f : -0.5f);
+        }
+        if (_swap.Value)
+        {
+            role = SwordmasterCorners.AssignedRole(Raid, _roles, slot);
+            if (role == Role.None)
+            {
+                return null;
+            }
+            north = role is Role.Healer or Role.Melee;
+        }
+
+        // The two rocks occupy one diagonal. Use the vacant corner in our half.
+        foreach (var rock in _rocks)
+        {
+            var offset = rock.Position - Arena.Center;
+            if (rock.IsDeadOrDestroyed || offset.X == 0f || offset.Z == 0f || (offset.Z < 0f) != north)
+            {
+                continue;
+            }
+            var east = offset.X < 0f;
+            var mark = north ? (east ? Waymark.N2 : Waymark.N1) : (east ? Waymark.N3 : Waymark.N4);
+            var fallback = Arena.Center + new WDir(east ? 13f : -13f, north ? -13f : 13f);
+            var spot = SwordmasterCorners.Spot(WorldState, mark, fallback);
+            if (HitsRock(spot))
+            {
+                return HitsRock(fallback) ? null : fallback;
+            }
+            return spot;
+        }
+        return null;
     }
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
@@ -478,17 +749,22 @@ sealed class SilentEightRock(BossModule module) : BossComponent(module)
         {
             return;
         }
-        var count = _rocks.Count;
-        var pos = actor.Position;
-        for (var i = 0; i < count; ++i)
+        if (HitsRock(actor.Position))
         {
-            var rock = _rocks[i].Position;
-            if (_crossExpanded.Check(pos, rock, default) || _crossExpanded.Check(pos, rock, _a45))
+            hints.Add("Bait away from rocks!");
+        }
+    }
+
+    private bool HitsRock(WPos pos)
+    {
+        foreach (var rock in _rocks)
+        {
+            if (_crossExpanded.Check(pos, rock.Position, default) || _crossExpanded.Check(pos, rock.Position, _a45))
             {
-                hints.Add("Bait away from rocks!");
-                return;
+                return true;
             }
         }
+        return false;
     }
 }
 

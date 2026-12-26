@@ -250,9 +250,77 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
     private readonly List<AOEInstance> _aoes = [];
     private DateTime _appearedAt;
     private bool _bound;
+    private WDir[]? _lavaSpots;
 
-    private Actor? RealSource(Actor target)
+    private const Side NS = Side.N | Side.S;
+    private const Side EW = Side.E | Side.W;
+
+    public void StartLavaSpread() => _lavaSpots = new WDir[PartyState.MaxPartySize];
+
+    private static WDir LavaAxis(Side weakness) => weakness switch
     {
+        NS => new(0f, -1f),
+        EW => new(1f, 0f),
+        _ => default
+    };
+
+    public override void Update()
+    {
+        // Ground-to-player links can arrive just after the provisional wall links.
+        if (_lavaSpots == null || _bound || NumCasts != 0 || _tethers.Count < 2 || WorldState.CurrentTime < _appearedAt.AddSeconds(0.2d))
+        {
+            return;
+        }
+        ResolveLavaPair(NS, _lavaSpots);
+        ResolveLavaPair(EW, _lavaSpots);
+    }
+
+    private void ResolveLavaPair(Side weakness, WDir[] spots)
+    {
+        var axis = LavaAxis(weakness);
+        var first = -1;
+        var second = -1;
+        var crosses = false;
+        for (var slot = 0; slot < PartyState.MaxPartySize; ++slot)
+        {
+            if (_malefic[slot] != weakness || Raid[slot] is not { IsDead: false } player)
+            {
+                continue;
+            }
+            if (spots[slot] != default)
+            {
+                return;
+            }
+
+            // Wait for opposite starting sides and both complete paths, not just the visible AOEs.
+            var offset = player.Position - Arena.Center;
+            var along = offset.Dot(axis);
+            if (Math.Abs(along) <= Math.Max(2f, Math.Abs(offset.Dot(axis.OrthoR())))
+                || RealSource(player, out var throughCenter)?.OID != (uint)OID.ForceOfWillWallTether)
+            {
+                return;
+            }
+            ref var side = ref (along > 0f ? ref first : ref second);
+            if (side >= 0)
+            {
+                return;
+            }
+            side = slot;
+            crosses |= throughCenter;
+        }
+
+        if (first >= 0 && second >= 0)
+        {
+            // Facing in, left is clockwise around the arena. The two outer tiles are opposite.
+            var left = axis * 5f + axis.OrthoR() * 15f;
+            spots[first] = crosses ? -left : left;
+            spots[second] = -spots[first];
+        }
+    }
+
+    private Actor? RealSource(Actor target, out bool throughCenter)
+    {
+        throughCenter = false;
         Actor? parent = null;
         var count = _tethers.Count;
         for (var depth = 0; depth < count; ++depth)
@@ -271,6 +339,10 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
             {
                 break;
             }
+            if (_lavaSpots != null && from.Position != target.Position && Arena.Center.InRect(from.Position, target.Position, 2f))
+            {
+                throughCenter = true;
+            }
             parent = target = from;
         }
         return parent;
@@ -286,7 +358,7 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
         _aoes.Clear();
         ulong parentID = 0;
 
-        if (RealSource(actor) is Actor force)
+        if (RealSource(actor, out _) is Actor force)
         {
             parentID = force.InstanceID;
             if (!_bound)
@@ -325,6 +397,24 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
+        if (_lavaSpots != null && (uint)pcSlot < _lavaSpots.Length && !pc.IsDead)
+        {
+            var spot = _lavaSpots[pcSlot];
+            if (spot != default)
+            {
+                Arena.ZoneCircleOutline(Arena.Center + spot, 0.7f, Colors.Safe, 2f);
+            }
+            else if (!_bound && NumCasts == 0)
+            {
+                var offset = LavaAxis(_malefic[pcSlot]) * 5f;
+                if (offset != default)
+                {
+                    Arena.ZoneCircleOutline(Arena.Center + offset, 0.7f, Colors.Safe, 2f);
+                    Arena.ZoneCircleOutline(Arena.Center - offset, 0.7f, Colors.Safe, 2f);
+                }
+            }
+        }
+
         var count = _tethers.Count;
         for (var i = 0; i < count; ++i)
         {
@@ -367,6 +457,17 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
 
         if (target.OID == (uint)OID.ForceOfWillGroundTether)
         {
+            // A real link received before its wall segment must not acquire a second, guessed target.
+            if (_lavaSpots != null)
+            {
+                foreach (var link in _tethers)
+                {
+                    if (link.From == target)
+                    {
+                        return;
+                    }
+                }
+            }
             var dir = source.Rotation.ToDirection();
             var targetDist = (target.Position - source.Position).Length();
             var party = Raid.WithoutSlot(false, true, true);
@@ -388,6 +489,9 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
     {
         switch (spell.Action.ID)
         {
+            case (uint)AID.ResoundingSilenceSpread:
+                _lavaSpots = null;
+                break;
             case (uint)AID.UnyieldingWillWall:
                 ++NumCasts;
                 for (var i = _tethers.Count - 1; i >= 0; --i)
@@ -483,7 +587,26 @@ sealed class WillOfTheUnderworldSmallFast(BossModule module) : Components.Generi
     private int _numSpawned;
     public bool Risky = true;
 
-    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
+    public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor) => CollectAOEs(slot, false);
+
+    // Keep the full telegraph and AI behavior, but don't warn for intentional hits.
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (!Risky)
+        {
+            return;
+        }
+        foreach (ref readonly var aoe in CollectAOEs(slot, true))
+        {
+            if (aoe.Check(actor.Position))
+            {
+                hints.Add(WarningText);
+                return;
+            }
+        }
+    }
+
+    private ReadOnlySpan<AOEInstance> CollectAOEs(int slot, bool warningsOnly)
     {
         var count = Math.Min(_casters.Count, 4);
         if (count == 0)
@@ -496,12 +619,13 @@ sealed class WillOfTheUnderworldSmallFast(BossModule module) : Components.Generi
         for (var i = 0; i < count; ++i)
         {
             var (caster, activation) = _casters[i];
-            if (_tethersAt < activation)
+            var weaknesses = _tethersAt < activation ? sides | predicted : sides;
+            var danger = weaknesses.Matches(SideHelpers.FromAngle(caster.Rotation + 180f.Degrees()));
+            if (warningsOnly && sides != Side.None && !danger)
             {
-                sides |= predicted;
+                continue;
             }
-            var color = sides.Matches(SideHelpers.FromAngle(caster.Rotation + 180f.Degrees())) ? Colors.Danger : default;
-            _aoes.Add(new(_rect, caster.Position, caster.Rotation, activation, color, Risky));
+            _aoes.Add(new(_rect, caster.Position, caster.Rotation, activation, danger ? Colors.Danger : default, Risky));
         }
         return CollectionsMarshal.AsSpan(_aoes);
     }
@@ -594,20 +718,97 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
     private readonly Malefic _malefic = module.FindComponent<Malefic>()!;
     private readonly List<(Actor Caster, DateTime Predicted)> _casters = [];
     private readonly List<AOEInstance> _aoes = [];
-    private List<Actor>? _rocks;
+    private readonly List<Actor> _rocks = module.Enemies((uint)OID.Rock);
     private int _numSpawned;
     public bool Risky;
 
+    private Side SafeSide(int slot)
+    {
+        var open = Side.All ^ _malefic[slot];
+        return open is Side.N or Side.S or Side.E or Side.W ? open : Side.None;
+    }
+
+    // Use the same rock-clipped rectangles for the marker, warnings and map.
+    private static Side Hits(ReadOnlySpan<AOEInstance> aoes, WPos pos)
+    {
+        var hits = Side.None;
+        foreach (ref readonly var aoe in aoes)
+        {
+            if (aoe.Check(pos))
+            {
+                hits |= SideHelpers.FromAngle(aoe.Rotation + 180f.Degrees());
+            }
+        }
+        return hits;
+    }
+
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (Risky)
+        {
+            var hits = Hits(ActiveAOEs(slot, actor), actor.Position);
+            if (hits != Side.None && hits != SafeSide(slot))
+            {
+                hints.Add(WarningText);
+            }
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        // Wait for both cleaves and a full set of four blades. Never mix consecutive waves.
+        if (!Risky || pc.IsDead || _casters.Count < 4 || NumCasts % 4 != 0)
+        {
+            return;
+        }
+        var safe = SafeSide(pcSlot);
+        if (safe == Side.None)
+        {
+            return;
+        }
+
+        var aoes = ActiveAOEs(pcSlot, pc);
+        var perpendicular = safe.RotateL() | safe.RotateR();
+        for (var i = 0; i < 4; ++i)
+        {
+            var caster = _casters[i].Caster;
+            var dir = caster.Rotation.ToDirection();
+            if (!perpendicular.Matches(SideHelpers.FromDirection(-dir)) || BlockingRock(caster.Position, dir) is not Actor rock)
+            {
+                continue;
+            }
+
+            // Stay outside the 2.5y puddle, on the centerline of the rock's shadow.
+            var spot = rock.Position + dir * 4f;
+            if (Hits(aoes, spot) == safe)
+            {
+                Arena.ZoneCircleOutline(spot, 0.7f, Colors.Safe, 2f);
+                return;
+            }
+        }
+    }
+
+    private Actor? BlockingRock(WPos origin, WDir dir)
+    {
+        foreach (var rock in _rocks)
+        {
+            if (!rock.IsDeadOrDestroyed && rock.Position.InRect(origin, dir, 40f, default, 10f))
+            {
+                return rock;
+            }
+        }
+        return null;
+    }
+
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
-        var count = Math.Min(_casters.Count, 4);
+        var count = Math.Min(_casters.Count, 4 - NumCasts % 4);
         if (count == 0)
         {
             return [];
         }
         _aoes.Clear();
         var sides = _malefic[slot];
-        var numRocks = _rocks?.Count ?? 0;
         const float rockR = SilentEightRock.RockRadius;
 
         for (var i = 0; i < count; ++i)
@@ -618,18 +819,7 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
 
             var dir = rot.ToDirection();
             var origin = c.Position;
-            Actor? hitRock = null;
-            for (var j = 0; j < numRocks; ++j)
-            {
-                var r = _rocks![j];
-                if (!r.IsDead && r.Position.InRect(origin, dir, 40f, default, 10f))
-                {
-                    hitRock = r;
-                    break;
-                }
-            }
-
-            if (hitRock == null)
+            if (BlockingRock(origin, dir) is not Actor hitRock)
             {
                 _aoes.Add(new(_full, origin, rot, activation, color, Risky));
                 continue;
@@ -658,7 +848,6 @@ sealed class WillOfTheUnderworldLarge(BossModule module) : Components.GenericAOE
     {
         if (actor.OID == (uint)OID.ForceOfWillLarge)
         {
-            _rocks ??= Module.Enemies((uint)OID.Rock);
             _casters.Add((actor, WorldState.FutureTime(_numSpawned < 2 ? 8.7d : _numSpawned < 4 ? 6.8d : 7d)));
             ++_numSpawned;
         }
