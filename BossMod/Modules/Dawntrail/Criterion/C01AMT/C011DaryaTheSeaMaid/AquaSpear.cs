@@ -5,8 +5,26 @@ sealed class AquaSpearCast(BossModule module) : Components.SimpleAOEs(module, (u
 sealed class AquaSpearPlayer(BossModule module) : Components.GenericAOEs(module, (uint)AID.WaterZone3)
 {
     private static readonly AOEShapeRect _tile = new(4f, 4f, 4f);
+    private readonly Role[] _roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(module.Raid);
     private readonly List<AOEInstance> _aoes = [];
     private DateTime _activation;
+
+    private WPos? AssignedTile(int slot)
+    {
+        if ((uint)slot >= _roles.Length)
+        {
+            return null;
+        }
+        // One outer tile clockwise from N/W/E for T/H/D1. D2 goes counterclockwise from S.
+        return C011DaryaTheSeaMaid.AssignedRole(Raid, _roles, slot) switch
+        {
+            Role.Tank => Arena.Center + new WDir(8f, -16f),
+            Role.Healer => Arena.Center + new WDir(-16f, -8f),
+            Role.Melee => Arena.Center + new WDir(16f, 8f),
+            Role.Ranged => Arena.Center + new WDir(8f, 16f),
+            _ => null
+        };
+    }
 
     public override ReadOnlySpan<AOEInstance> ActiveAOEs(int slot, Actor actor)
     {
@@ -15,6 +33,10 @@ sealed class AquaSpearPlayer(BossModule module) : Components.GenericAOEs(module,
             return [];
         }
         _aoes.Clear();
+        if (AssignedTile(slot) is WPos target)
+        {
+            _aoes.Add(new(_tile, target, default, _activation, Colors.SafeFromAOE, risky: false));
+        }
         var party = Raid.WithoutSlot(false, true, true);
         var len = party.Length;
         for (var i = 0; i < len; ++i)
@@ -30,9 +52,19 @@ sealed class AquaSpearPlayer(BossModule module) : Components.GenericAOEs(module,
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
-        if (_activation != default)
+        if (_activation == default)
         {
-            _tile.Outline(Arena, C011DaryaTheSeaMaid.TileCenter(pc.Position), default, Colors.Danger);
+            return;
+        }
+        var current = C011DaryaTheSeaMaid.TileCenter(pc.Position);
+        var assigned = AssignedTile(pcSlot);
+        if (assigned is WPos target)
+        {
+            _tile.Outline(Arena, target, default, Colors.Safe, 2f);
+        }
+        if (current != assigned)
+        {
+            _tile.Outline(Arena, current, default, Colors.Danger);
         }
     }
 

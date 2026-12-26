@@ -42,7 +42,10 @@ static class Familiars
 
 class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Components.GenericAOEs(module)
 {
-    public FamiliarCall(BossModule module) : this(module, 2, true) { }
+    // Only the opening Serenade uses fixed quadrants. FamiliarCall2 shares the AOE queue.
+    public FamiliarCall(BossModule module) : this(module, 2, true) => _positions = new(4);
+
+    private readonly List<WPos?[]>? _positions;
 
     private readonly List<AOEInstance> _aoes = [];
     private readonly List<int> _groupSizes = [];
@@ -61,6 +64,15 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
             count += _groupSizes[i];
         }
         return count == 0 ? [] : CollectionsMarshal.AsSpan(_aoes)[..count];
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        if (_positions != null && NumCasts < _positions.Count && (uint)pcSlot < PartyState.MaxPartySize
+            && _positions[NumCasts][pcSlot] is WPos pos)
+        {
+            Arena.ZoneCircleOutline(pos, 0.7f, Colors.Safe, 2f);
+        }
     }
 
     public override void AddGlobalHints(Actor actor, GlobalHints hints)
@@ -89,6 +101,8 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
             var e = enemies[i];
             _aoes.Add(new(shape, e.Position, e.Rotation, _lastActivation, risky: false, actorID: e.InstanceID));
         }
+        // Snapshot the whole wave before its individual casters start resolving.
+        _positions?.Add(AssignPositions(CollectionsMarshal.AsSpan(_aoes)[^count..]));
         _groupSizes.Add(count);
         _names.Add(name);
         Refresh();
@@ -122,6 +136,71 @@ class FamiliarCall(BossModule module, int numShown, bool highlightImminent) : Co
         {
             _groupSizes[0] = first;
         }
+    }
+
+    private WPos?[] AssignPositions(ReadOnlySpan<AOEInstance> wave)
+    {
+        var roles = Service.Config.Get<PartyRolesConfig>().EffectiveRolePerSlot(Raid);
+        var positions = new WPos?[PartyState.MaxPartySize];
+        for (var slot = 0; slot < roles.Length; ++slot)
+        {
+            var role = C011DaryaTheSeaMaid.AssignedRole(Raid, roles, slot);
+            if (role != Role.None)
+            {
+                var x = role is Role.Tank or Role.Healer ? -1 : 1;
+                var z = role is Role.Tank or Role.Melee ? -1 : 1;
+                positions[slot] = FindPosition(wave, Arena.Center, x, z);
+            }
+        }
+        return positions;
+    }
+
+    private static WPos? FindPosition(ReadOnlySpan<AOEInstance> wave, WPos center, int x, int z)
+    {
+        if (wave[0].Shape == Familiars.Rect)
+        {
+            // Locate the safe tile in the assigned quadrant using this wave's actual lanes.
+            for (var dx = 16; dx >= 8; dx -= 8)
+            {
+                for (var dz = 16; dz >= 8; dz -= 8)
+                {
+                    var tile = center + new WDir(x * dx, z * dz);
+                    if (IsClear(wave, tile))
+                    {
+                        // Aim 1y into that tile from the (12, 12) corner, checking the final spot too.
+                        var spot = center + new WDir(x * (dx == 16 ? 13 : 11), z * (dz == 16 ? 13 : 11));
+                        return IsClear(wave, spot) ? spot : tile;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Birds and puffers: stay on the perpendicular edge, keeping spreads > 15 apart.
+            var offset = wave[0].Origin - center;
+            var eastWest = Math.Abs(offset.X) > Math.Abs(offset.Z);
+            for (var along = 12; along >= 8; --along)
+            {
+                var edge = center + (eastWest ? new WDir(x * along, z * 19) : new WDir(x * 19, z * along));
+                if (IsClear(wave, edge))
+                {
+                    return edge;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static bool IsClear(ReadOnlySpan<AOEInstance> wave, WPos pos)
+    {
+        foreach (ref readonly var aoe in wave)
+        {
+            if (aoe.Check(pos))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void Refresh()
