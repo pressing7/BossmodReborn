@@ -250,9 +250,77 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
     private readonly List<AOEInstance> _aoes = [];
     private DateTime _appearedAt;
     private bool _bound;
+    private WDir[]? _lavaSpots;
 
-    private Actor? RealSource(Actor target)
+    private const Side NS = Side.N | Side.S;
+    private const Side EW = Side.E | Side.W;
+
+    public void StartLavaSpread() => _lavaSpots = new WDir[PartyState.MaxPartySize];
+
+    private static WDir LavaAxis(Side weakness) => weakness switch
     {
+        NS => new(0f, -1f),
+        EW => new(1f, 0f),
+        _ => default
+    };
+
+    public override void Update()
+    {
+        // Ground-to-player links can arrive just after the provisional wall links.
+        if (_lavaSpots == null || _bound || NumCasts != 0 || _tethers.Count < 2 || WorldState.CurrentTime < _appearedAt.AddSeconds(0.2d))
+        {
+            return;
+        }
+        ResolveLavaPair(NS, _lavaSpots);
+        ResolveLavaPair(EW, _lavaSpots);
+    }
+
+    private void ResolveLavaPair(Side weakness, WDir[] spots)
+    {
+        var axis = LavaAxis(weakness);
+        var first = -1;
+        var second = -1;
+        var crosses = false;
+        for (var slot = 0; slot < PartyState.MaxPartySize; ++slot)
+        {
+            if (_malefic[slot] != weakness || Raid[slot] is not { IsDead: false } player)
+            {
+                continue;
+            }
+            if (spots[slot] != default)
+            {
+                return;
+            }
+
+            // Wait for opposite starting sides and both complete paths, not just the visible AOEs.
+            var offset = player.Position - Arena.Center;
+            var along = offset.Dot(axis);
+            if (Math.Abs(along) <= Math.Max(2f, Math.Abs(offset.Dot(axis.OrthoR())))
+                || RealSource(player, out var throughCenter)?.OID != (uint)OID.ForceOfWillWallTether)
+            {
+                return;
+            }
+            ref var side = ref (along > 0f ? ref first : ref second);
+            if (side >= 0)
+            {
+                return;
+            }
+            side = slot;
+            crosses |= throughCenter;
+        }
+
+        if (first >= 0 && second >= 0)
+        {
+            // Facing in, left is clockwise around the arena. The two outer tiles are opposite.
+            var left = axis * 5f + axis.OrthoR() * 15f;
+            spots[first] = crosses ? -left : left;
+            spots[second] = -spots[first];
+        }
+    }
+
+    private Actor? RealSource(Actor target, out bool throughCenter)
+    {
+        throughCenter = false;
         Actor? parent = null;
         var count = _tethers.Count;
         for (var depth = 0; depth < count; ++depth)
@@ -271,6 +339,10 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
             {
                 break;
             }
+            if (_lavaSpots != null && from.Position != target.Position && Arena.Center.InRect(from.Position, target.Position, 2f))
+            {
+                throughCenter = true;
+            }
             parent = target = from;
         }
         return parent;
@@ -286,7 +358,7 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
         _aoes.Clear();
         ulong parentID = 0;
 
-        if (RealSource(actor) is Actor force)
+        if (RealSource(actor, out _) is Actor force)
         {
             parentID = force.InstanceID;
             if (!_bound)
@@ -325,6 +397,24 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
 
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
+        if (_lavaSpots != null && (uint)pcSlot < _lavaSpots.Length && !pc.IsDead)
+        {
+            var spot = _lavaSpots[pcSlot];
+            if (spot != default)
+            {
+                Arena.ZoneCircleOutline(Arena.Center + spot, 0.7f, Colors.Safe, 2f);
+            }
+            else if (!_bound && NumCasts == 0)
+            {
+                var offset = LavaAxis(_malefic[pcSlot]) * 5f;
+                if (offset != default)
+                {
+                    Arena.ZoneCircleOutline(Arena.Center + offset, 0.7f, Colors.Safe, 2f);
+                    Arena.ZoneCircleOutline(Arena.Center - offset, 0.7f, Colors.Safe, 2f);
+                }
+            }
+        }
+
         var count = _tethers.Count;
         for (var i = 0; i < count; ++i)
         {
@@ -367,6 +457,17 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
 
         if (target.OID == (uint)OID.ForceOfWillGroundTether)
         {
+            // A real link received before its wall segment must not acquire a second, guessed target.
+            if (_lavaSpots != null)
+            {
+                foreach (var link in _tethers)
+                {
+                    if (link.From == target)
+                    {
+                        return;
+                    }
+                }
+            }
             var dir = source.Rotation.ToDirection();
             var targetDist = (target.Position - source.Position).Length();
             var party = Raid.WithoutSlot(false, true, true);
@@ -388,6 +489,9 @@ sealed class ForceOfWill(BossModule module) : Components.GenericAOEs(module)
     {
         switch (spell.Action.ID)
         {
+            case (uint)AID.ResoundingSilenceSpread:
+                _lavaSpots = null;
+                break;
             case (uint)AID.UnyieldingWillWall:
                 ++NumCasts;
                 for (var i = _tethers.Count - 1; i >= 0; --i)

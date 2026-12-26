@@ -102,7 +102,8 @@ sealed class C012LoneSwordmasterStates : StateMachineBuilder
 
         ComponentCondition<LashOfLight>(id + 0x20u, 8.4f, static l => l.NumCasts > 0, "Diagonals 1");
         ComponentCondition<LashOfLight>(id + 0x21u, 2.1f, static l => l.NumCasts > 2, "Diagonals 2")
-            .DeactivateOnExit<LashOfLight>();
+            .DeactivateOnExit<LashOfLight>()
+            .ExecOnExit<ForceOfWill>(static f => f.StartLavaSpread());
 
         ComponentCondition<WillOfTheUnderworldSmallSlow>(id + 0x30u, 11.4f, static w => w.NumCasts > 0, "Direction AOEs")
             .DeactivateOnExit<WillOfTheUnderworldSmallSlow>();
