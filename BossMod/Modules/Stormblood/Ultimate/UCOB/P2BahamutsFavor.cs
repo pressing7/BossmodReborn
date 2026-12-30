@@ -201,6 +201,13 @@ sealed class P2BahamutsFavorFireball(UCOB module) : Components.UniformStackSprea
 // note: if player dies immediately after chain lightning cast, he won't get a status or have aoe cast; if he dies after status application, aoe will be triggered immediately
 sealed class P2BahamutsFavorChainLightning : Components.UniformStackSpread
 {
+    // KR first lightning, left to right: H1 H2 MT ST D4 D3 D2 D1.
+    private static readonly PartyRolesConfig.Assignment[] _firstLightningPriority =
+    [
+        PartyRolesConfig.Assignment.H1, PartyRolesConfig.Assignment.H2, PartyRolesConfig.Assignment.MT, PartyRolesConfig.Assignment.OT,
+        PartyRolesConfig.Assignment.R2, PartyRolesConfig.Assignment.R1, PartyRolesConfig.Assignment.M2, PartyRolesConfig.Assignment.M1
+    ];
+
     private BitMask _pendingTargets;
     private DateTime _expectedStatuses;
     private readonly Actor _nael;
@@ -269,6 +276,33 @@ sealed class P2BahamutsFavorChainLightning : Components.UniformStackSpread
                 break;
         }
     }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        base.DrawArenaForeground(pcSlot, pc);
+        if (!FirstSet || !EnableHints || Spreads.Count != 2 || pc.IsDead || !IsSpreadTarget(pc) || Service.Config.Get<UCOBConfig>().UseNAUR)
+        {
+            return;
+        }
+
+        var other = Spreads[0].Target == pc ? Spreads[1].Target : Spreads[0].Target;
+        var mine = FirstLightningPriority(pcSlot);
+        var theirs = FirstLightningPriority(Raid.FindSlot(other.InstanceID));
+        if (other.IsDead || mine < 0 || theirs < 0 || mine == theirs)
+        {
+            return;
+        }
+
+        // Look from the center toward Nael. Both circles fit inside Dynamo and stay more than 5y apart.
+        var offset = _nael.Position - Arena.Center;
+        var forward = offset.LengthSq() > 1f ? offset.Normalized() : new WDir(0f, -1f);
+        var spot = _nael.Position + forward * 4.2f + forward.OrthoL() * (mine < theirs ? 3.2f : -3.2f);
+        Arena.ZoneCircleOutline(spot, 0.6f, Colors.Safe);
+    }
+
+    private int FirstLightningPriority(int slot) => (uint)slot < PartyState.MaxPartySize
+        ? Array.IndexOf(_firstLightningPriority, partyRolesConfig[Raid.Members[slot].ContentId])
+        : -1;
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
